@@ -12,7 +12,7 @@ h1{font-size:20px;margin:4px 0 2px}h2{font-size:16px;margin:0 0 10px}h3{font-siz
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
 .kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:14px}.kv b{font-weight:500;color:var(--muted)}
-input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font-size:14px;margin:4px 0 8px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font-size:14px;margin:4px 0 8px}
 label{font-size:13px;color:var(--muted)}
 button{border:0;border-radius:9px;padding:9px 14px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
@@ -28,6 +28,8 @@ button:disabled{opacity:.4}
 .badge-reject{color:#fff;background:var(--danger);border-color:var(--danger)}
 #msg{position:sticky;bottom:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:none;white-space:pre-wrap;word-break:break-all}
 a{color:var(--accent)} .warn{color:var(--danger)}
+pre.log{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+textarea{min-height:90px;font-family:monospace;font-size:12px}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:10px 0}
 .seg button{flex:1;background:transparent;color:var(--muted);border-radius:0;padding:10px}
 .seg button.sel{background:var(--accent);color:#fff;font-weight:600}
@@ -95,8 +97,80 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
     <option value="group">指定策略组</option>
   </select>
   <label>指定策略组名（仅上面选“指定策略组”时填）</label><input id="u-group" autocomplete="off">
-  <button id="btn-add-user">添加用户</button>
+  <div class="row">
+    <div class="grow"><label>到期日期（留空长期，到期自动停用）</label><input id="u-expires" type="date"></div>
+    <div class="grow"><label>备注</label><input id="u-note" autocomplete="off" placeholder="如 给家人/同事"></div>
+  </div>
+  <div class="row">
+    <button id="btn-add-user">添加用户</button>
+    <button id="btn-cancel-user" class="ghost" type="button" style="display:none">取消编辑</button>
+  </div>
   <p class="meta">别人连接时填本机局域网 IP + 7890，再填各自用户名密码。固定随机 = 同一人始终同一节点、不同人自动分散。</p>
+</section>
+
+
+<section class="card"><h2>订阅中心</h2>
+  <p class="meta">借鉴 SublinkPro 的机场管理：任意增删订阅，和原有 3 个固定槽位共存，独立保存、更新订阅/App 覆写后自动保持，点「应用并热重载」立即生效。动态订阅的节点汇总在策略组「SurfingWebUI-订阅」，7890 固定随机/轮流分配也包含它们。</p>
+  <div id="subs"></div>
+  <h3 id="sub-form-title">添加订阅</h3>
+  <label>订阅名称（字母/数字/中文/_/-）</label><input id="sub-name" autocomplete="off" placeholder="如 机场A">
+  <label>订阅链接（Clash/mihomo 格式）</label><input id="sub-url" autocomplete="off" placeholder="https://...">
+  <div class="row">
+    <div class="grow"><label>更新间隔</label>
+      <select id="sub-interval">
+        <option value="3600">1 小时</option>
+        <option value="21600">6 小时</option>
+        <option value="86400" selected>24 小时</option>
+        <option value="604800">7 天</option>
+      </select></div>
+    <div class="grow"><label>User-Agent（可选）</label><input id="sub-ua" autocomplete="off" placeholder="如 clash.meta"></div>
+  </div>
+  <label>智能筛选 · 地区（点选生成 filter，只留这些地区节点）</label>
+  <div class="chips" id="region-chips"></div>
+  <label>过滤正则 filter（可选，留空全留）</label><input id="sub-filter" autocomplete="off" placeholder="(?i)(香港|HK)">
+  <label>智能排除（点选生成 exclude-filter）</label>
+  <div class="chips" id="exclude-chips"></div>
+  <label>排除正则 exclude-filter（可选）</label><input id="sub-exclude" autocomplete="off" placeholder="(?i)(倍率|过期|官网)">
+  <div class="row">
+    <div class="grow"><label>节点名前缀（可选）</label><input id="sub-prefix" autocomplete="off" placeholder="如 A-"></div>
+    <div class="grow"><label>节点名后缀（可选）</label><input id="sub-suffix" autocomplete="off" placeholder="如 -机场A"></div>
+  </div>
+  <div class="row">
+    <button id="btn-add-sub" type="button">添加订阅</button>
+    <button id="btn-cancel-sub" class="ghost" type="button" style="display:none">取消编辑</button>
+    <button id="btn-speed-subgroup" class="ghost" type="button">测速「SurfingWebUI-订阅」组</button>
+  </div>
+  <div id="speed-result" style="margin-top:8px"></div>
+
+  <h3>链式代理（前置 → 落地 → 目标）</h3>
+  <p class="meta">流量路径：本机 → 前置策略组当前节点 → 落地订阅的节点 → 目标网站。用 mihomo 的 dialer-proxy 实现（relay 组已被新内核移除）：自动克隆一份落地订阅并给其全部节点加 override dialer-proxy，不影响原订阅；生成策略组「SurfingWebUI-链式」，规则里选它或在 zashboard 手选。链式会明显降速，落地节点避免 UDP 类协议。</p>
+  <label style="display:block"><input type="checkbox" id="chain-enabled" style="width:auto"> 启用链式代理</label>
+  <div class="row">
+    <div class="grow"><label>前置策略组（入口）</label><select id="chain-front"></select></div>
+    <div class="grow"><label>落地订阅（出口）</label><select id="chain-landing"></select></div>
+  </div>
+  <div class="preview" id="chain-preview"></div>
+
+  <h3>SublinkPro 可选组件</h3>
+  <p class="meta">SublinkPro 负责节点聚合、智能标签、测速与订阅分享；Surfing 负责透明代理与全局规则，分工不重复。它是独立可选组件，不打包进模块、不默认开启，点一键安装才从官方 GitHub Release 下载固定版本 v1.3.3（arm64，约25MB）并校验 SHA256。</p>
+  <div class="preview"><div class="sent warn">安全提示</div>
+  <p class="meta" style="margin:4px 0 0">默认账号 admin / 123456，首次打开必须立刻改密码。它可能监听全部接口，热点/局域网内的人可能访问 18000 端口；本面板未给它加防火墙限制（怕破坏透明代理），不用时请关停，也不要开开机自启。</p></div>
+  <div class="kv" id="sublink-status"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="btn-sublink-install" type="button">一键安装</button>
+    <button id="btn-sublink-start" class="ghost" type="button">启动</button>
+    <button id="btn-sublink-stop" class="ghost" type="button">停止</button>
+    <button id="btn-sublink-restart" class="ghost" type="button">重启</button>
+    <a href="http://127.0.0.1:18000"><button class="ghost" type="button">打开管理界面</button></a>
+    <button id="btn-sublink-log" class="ghost" type="button">看日志</button>
+  </div>
+  <label style="display:block;margin-top:10px"><input type="checkbox" id="sublink-autostart" style="width:auto"> 开机自启（默认关；模块服务启动时顺带启动）</label>
+  <pre class="log" id="sublink-log" style="display:none"></pre>
+  <h3>导入 SublinkPro 订阅链接</h3>
+  <p class="meta">在 SublinkPro 里生成 Clash 订阅链接后粘贴到这里，一键加入上面的动态订阅并应用热重载。</p>
+  <label>名称</label><input id="bridge-name" autocomplete="off" value="SublinkPro">
+  <label>SublinkPro 生成的订阅链接</label><input id="bridge-url" autocomplete="off" placeholder="粘贴链接">
+  <button id="btn-bridge-import" type="button">一键导入并应用热重载</button>
 </section>
 
 <section class="card"><h2>分流规则</h2>
@@ -284,6 +358,17 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
   </div>
   <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。应用后自动热重载内核立即生效，不用重启服务；成为全局规则后，订阅更新、App 覆写或模块升级替换 config.yaml 时自动重新合并并热重载。TUN 协议栈、混合端口、secret/控制器变更可能仍需重启；secret 热重载后新值生效，zashboard 需重新填，面板后续请求自动用新值。</p>
   <div id="backups"></div>
+  <h3>状态导出 / 导入</h3>
+  <p class="meta">导出包含全部用户、规则、订阅、链式与设置（JSON，含密码和订阅链接，别外传）。导入前会校验，并先备份当前配置、把当前状态放进导出框留底；导入后需点「应用并热重载」生效。</p>
+  <label>导出（当前状态）</label>
+  <textarea id="export-box" readonly></textarea>
+  <div class="row">
+    <button id="btn-export" class="ghost" type="button">生成导出</button>
+    <button id="btn-copy-export" class="ghost" type="button">复制导出</button>
+  </div>
+  <label style="display:block;margin-top:10px">导入（粘贴之前导出的 JSON）</label>
+  <textarea id="import-box" placeholder="粘贴 JSON"></textarea>
+  <button id="btn-import" type="button">校验并导入</button>
 </section>
 <div id="msg"></div>
 
@@ -345,10 +430,14 @@ function migrateRule(r){
   return out;
 }
 function migrateState(s){
-  const out={users:[],rules:[],secret:"",allowLan:true,settings:null};
+  const out={users:[],rules:[],subscriptions:[],chain:{enabled:false,frontGroup:"",landingSub:""},
+    secret:"",allowLan:true,settings:null};
   if(s&&typeof s==="object"){
     if(Array.isArray(s.users)) out.users=s.users;
     if(Array.isArray(s.rules)) out.rules=s.rules.map(migrateRule);
+    if(Array.isArray(s.subscriptions)) out.subscriptions=s.subscriptions.map(migrateSubscription);
+    if(s.chain&&typeof s.chain==="object") out.chain={enabled:!!s.chain.enabled,
+      frontGroup:String(s.chain.frontGroup||""),landingSub:String(s.chain.landingSub||"")};
     if(typeof s.secret==="string") out.secret=s.secret;
     if(s.allowLan!==undefined) out.allowLan=s.allowLan;
     if(s.settings&&typeof s.settings==="object") out.settings=normalizeSettings(s.settings);
@@ -548,27 +637,55 @@ function previewSentence(r){
   return "当访问"+subject+"时 → "+actionPhrase(r);
 }
 const q=s=>JSON.stringify(String(s));
-function buildFragments(state,status){
-  const users=state.users.filter(u=>u.enabled);
-  const rules=state.rules.filter(r=>r.enabled).map(migrateRule);
-  let auth="", groups="", providers="", ruleLines="";
+function buildFragments(state,status,today){
+  today=today||todayStr();
+  const allUsers=state.users||[];
+  const users=allUsers.filter(u=>userActive(u,today));
+  const rules=(state.rules||[]).filter(r=>r.enabled).map(migrateRule);
+  const subs=(state.subscriptions||[]).filter(x=>x.enabled).map(migrateSubscription);
+  const chain=state.chain||{enabled:false};
+  let auth="", groups="", providers="", subscriptions="", ruleLines="";
   if(users.length){
     auth="# >>> SurfingWebUI:auth\nauthentication:\n"
       +users.map(u=>"  - "+q(u.name+":"+u.password)).join("\n")
       +"\nskip-auth-prefixes:\n  - 127.0.0.1/8\n# <<< SurfingWebUI:auth\n";
   }
-  const needFixed=users.some(u=>u.mode==="fixed"), needRound=users.some(u=>u.mode==="round");
-  if(needFixed||needRound){
-    const prov=(status.providers&&status.providers.length)?status.providers:null;
-    if(!prov) throw new Error("没探测到 proxy-providers，无法建随机分配组；请先确认订阅已填好再刷新状态");
-    const use="    use:\n"+prov.map(p=>"      - "+q(p)).join("\n")+"\n";
-    groups="  # >>> SurfingWebUI:groups\n";
-    if(needFixed) groups+="  - name: "+q("SurfingWebUI-固定随机")+"\n    type: load-balance\n    strategy: consistent-hashing\n    hash-key: in-user\n"+use
-      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true\n";
-    if(needRound) groups+="  - name: "+q("SurfingWebUI-轮流")+"\n    type: load-balance\n    strategy: round-robin\n"+use
-      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true\n";
-    groups+="  # <<< SurfingWebUI:groups\n";
+  // dynamic subscriptions -> proxy-providers (coexist with fixed slots)
+  let chainProvider=null;
+  if(chain.enabled){
+    const cerr=validateChain(chain,state,status);
+    if(cerr) throw new Error("链式代理："+cerr);
+    const landing=subs.find(x=>x.name===chain.landingSub);
+    chainProvider=Object.assign({},landing,{name:landing.name+"-chain",
+      dialerProxy:chain.frontGroup});
   }
+  const allSubs=chainProvider?subs.concat([chainProvider]):subs;
+  if(allSubs.length){
+    subscriptions="  # >>> SurfingWebUI:subscriptions\n"
+      +allSubs.map(x=>subscriptionYaml(x)).join("\n")
+      +"\n  # <<< SurfingWebUI:subscriptions\n";
+  }
+  const needFixed=users.some(u=>u.mode==="fixed"), needRound=users.some(u=>u.mode==="round");
+  const groupBlocks=[];
+  if(needFixed||needRound){
+    const orig=(status.providers||[]).filter(Boolean);
+    const prov=[...new Set(orig.concat(subs.map(x=>x.name)))];
+    if(!prov.length) throw new Error("没探测到 proxy-providers，无法建随机分配组；请先确认订阅已填好再刷新状态");
+    const use="    use:\n"+prov.map(x=>"      - "+q(x)).join("\n")+"\n";
+    if(needFixed) groupBlocks.push("  - name: "+q("SurfingWebUI-固定随机")+"\n    type: load-balance\n    strategy: consistent-hashing\n    hash-key: in-user\n"+use
+      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true");
+    if(needRound) groupBlocks.push("  - name: "+q("SurfingWebUI-轮流")+"\n    type: load-balance\n    strategy: round-robin\n"+use
+      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true");
+  }
+  if(subs.length){
+    groupBlocks.push("  - name: "+q("SurfingWebUI-订阅")+"\n    type: select\n    proxies:\n      - DIRECT\n    use:\n"
+      +subs.map(x=>"      - "+q(x.name)).join("\n"));
+  }
+  if(chainProvider){
+    groupBlocks.push("  - name: "+q("SurfingWebUI-链式")+"\n    type: select\n    proxies:\n      - DIRECT\n    use:\n      - "+q(chainProvider.name));
+  }
+  if(groupBlocks.length)
+    groups="  # >>> SurfingWebUI:groups\n"+groupBlocks.join("\n")+"\n  # <<< SurfingWebUI:groups\n";
   const linkRules=rules.filter(r=>r.kind==="link");
   if(linkRules.length){
     providers="  # >>> SurfingWebUI:providers\n"+linkRules.map(r=>{
@@ -594,8 +711,10 @@ function buildFragments(state,status){
     lines.push("  - "+q(ruleLine(r)));
   });
   if(lines.length) ruleLines="  # >>> SurfingWebUI:rules\n"+lines.join("\n")+"\n  # <<< SurfingWebUI:rules\n";
+  const expiry=allUsers.filter(u=>u.expiresAt).map(u=>u.name+"\t"+u.expiresAt).join("\n");
   const settings=settingsLines(state);
-  return {auth,groups,providers,ruleLines,settings};
+  return {auth,groups,providers,subscriptions,ruleLines,settings,
+    expiry:expiry?expiry+"\n":""};
 }
 
 // ---- Kernel settings (global, same override mechanism as rules) ----
@@ -634,6 +753,157 @@ function settingsLines(state){
     +"tcp_concurrent="+b(s.tcpConcurrent)+"\nunified_delay="+b(s.unifiedDelay)+"\n"
     +"sniffer="+b(s.sniffer)+"\ntun_enable="+b(s.tunEnable)+"\ntun_stack="+s.tunStack+"\n"
     +"dns_mode="+s.dnsMode+"\nmixed_port="+s.mixedPort+"\n";
+}
+
+// ---- Dynamic subscriptions / smart presets / chain / users / import ----
+function migrateSubscription(x){
+  const o=Object.assign({},x||{});
+  o.name=String(o.name||"").trim(); o.url=String(o.url||"").trim();
+  o.interval=Number(o.interval)||86400;
+  o.filter=String(o.filter||""); o.excludeFilter=String(o.excludeFilter||"");
+  o.userAgent=String(o.userAgent||""); o.prefix=String(o.prefix||"");
+  o.suffix=String(o.suffix||"");
+  if(o.enabled===undefined) o.enabled=true;
+  return o;
+}
+const SUB_NAME_RE=/^[A-Za-z0-9_\-\u4e00-\u9fff]{1,48}$/;
+function validRegex(v){
+  if(!v) return true;
+  if(/[\n\r]/.test(v)||v.length>500) return false;
+  try{ new RegExp(v.replace(/^\(\?i\)/,"")); return true; }catch(e){ return false; }
+}
+function validateSubscription(sub,others,existingProviders){
+  const x=migrateSubscription(sub);
+  if((existingProviders||[]).includes(x.name))
+    return "与配置已有订阅槽位重名："+x.name+"，换个名字";
+  if(!SUB_NAME_RE.test(x.name)) return "订阅名只能用字母、数字、中文、_、-（1-48字）";
+  if(x.name==="SurfingWebUI-订阅"||x.name==="SurfingWebUI-链式") return "订阅名与面板保留组名冲突";
+  if(!/^https?:\/\/[^\s"']+$/.test(x.url)) return "订阅链接必须是 http/https 且不含空格引号";
+  if(!Number.isInteger(x.interval)||x.interval<300||x.interval>604800)
+    return "更新间隔应在 300 秒到 7 天之间";
+  if(!validRegex(x.filter)) return "过滤正则 filter 不合法";
+  if(!validRegex(x.excludeFilter)) return "排除正则 exclude-filter 不合法";
+  if(/[\n\r]/.test(x.userAgent)||x.userAgent.length>200) return "UA 不合法";
+  if(/[\n\r]/.test(x.prefix)||x.prefix.length>50) return "节点前缀不合法";
+  if(/[\n\r]/.test(x.suffix)||x.suffix.length>50) return "节点后缀不合法";
+  if((others||[]).some(o=>migrateSubscription(o).name===x.name))
+    return "已有同名动态订阅："+x.name;
+  return "";
+}
+function subscriptionYaml(x){
+  const lines=["  "+q(x.name)+":","    type: http","    url: "+q(x.url),
+    "    path: "+q("./proxies/surfing-webui-"+x.name+".yaml"),
+    "    interval: "+Number(x.interval),
+    "    health-check:","      enable: true",
+    "      url: https://www.gstatic.com/generate_204","      interval: 300",
+    "      timeout: 5000","      lazy: true","      expected-status: 204"];
+  if(x.filter) lines.push("    filter: "+q(x.filter));
+  if(x.excludeFilter) lines.push("    exclude-filter: "+q(x.excludeFilter));
+  if(x.userAgent) lines.push("    header:","      User-Agent:","        - "+q(x.userAgent));
+  const ov=[];
+  if(x.prefix) ov.push("      additional-prefix: "+q(x.prefix));
+  if(x.suffix) ov.push("      additional-suffix: "+q(x.suffix));
+  if(x.dialerProxy) ov.push("      dialer-proxy: "+q(x.dialerProxy));
+  if(ov.length) lines.push("    override:",...ov);
+  return lines.join("\n");
+}
+const REGION_PRESETS=[
+  {label:"香港",keys:"香港|Hong Kong|HK|🇭🇰"},
+  {label:"台湾",keys:"台湾|台灣|Taiwan|TW|🇹🇼"},
+  {label:"日本",keys:"日本|Japan|JP|🇯🇵|东京|大阪"},
+  {label:"新加坡",keys:"新加坡|Singapore|SG|🇸🇬|狮城"},
+  {label:"美国",keys:"美国|United States|USA|US|🇺🇸|洛杉矶|纽约"},
+  {label:"韩国",keys:"韩国|Korea|KR|🇰🇷|首尔"},
+  {label:"英国",keys:"英国|United Kingdom|UK|GB|🇬🇧|伦敦"},
+  {label:"德国",keys:"德国|Germany|DE|🇩🇪|法兰克福"}
+];
+function buildRegionFilter(labels){
+  const keys=REGION_PRESETS.filter(r=>(labels||[]).includes(r.label)).map(r=>r.keys);
+  return keys.length?"(?i)("+keys.join("|")+")":"";
+}
+const EXCLUDE_PRESETS=[
+  {label:"倍率/流量信息",keys:"倍率|流量|剩余|已用|套餐"},
+  {label:"过期/到期提醒",keys:"过期|到期|续费|重置"},
+  {label:"官网/通知类",keys:"官网|通知|公告|客服|订阅|更新"},
+  {label:"测试/无效节点",keys:"测试|test|无效|失效|维护"}
+];
+function buildExcludeFilter(labels){
+  const keys=EXCLUDE_PRESETS.filter(r=>(labels||[]).includes(r.label)).map(r=>r.keys);
+  return keys.length?"(?i)("+keys.join("|")+")":"";
+}
+function validateChain(chain,state,status){
+  if(!chain||!chain.enabled) return "";
+  if(!chain.frontGroup) return "先选前置策略组";
+  if(chain.frontGroup.startsWith("SurfingWebUI-")) return "前置不能选面板生成的组，会成环";
+  if(!(status.groups||[]).includes(chain.frontGroup))
+    return "前置策略组「"+chain.frontGroup+"」在当前配置里不存在，刷新状态后重选";
+  const landing=(state.subscriptions||[]).filter(x=>x.enabled)
+    .find(x=>x.name===chain.landingSub);
+  if(!landing) return "先选一个已启用的动态订阅作落地";
+  return "";
+}
+function todayStr(d){
+  d=d||new Date();
+  const p=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+}
+function userExpired(u,today){
+  return !!(u.expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(u.expiresAt)
+    && u.expiresAt < (today||todayStr()));
+}
+function userActive(u,today){ return !!u.enabled && !userExpired(u,today); }
+function validateUser(u,others){
+  if(!/^[A-Za-z0-9_-]{1,32}$/.test(u.name||"")) return "用户名只能用字母、数字、_、-";
+  if((others||[]).some(o=>o.name===u.name)) return "用户名已存在";
+  if(u.password && /[\s:"'\\]/.test(u.password)) return "密码不能含空格、冒号、引号、反斜杠";
+  if(u.mode==="group" && (!u.group||String(u.group).includes(","))) return "请填写指定策略组名";
+  if(u.expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(u.expiresAt)) return "到期日期格式应为 YYYY-MM-DD";
+  if(u.note && (/[\n\r]/.test(u.note)||u.note.length>100)) return "备注不合法（100字内单行）";
+  return "";
+}
+function shareText(u,host,port){
+  const lines=["代理连接信息",
+    "地址："+(host||"手机局域网IP"),"端口："+(port||7890),
+    "用户名："+u.name,"密码："+u.password,
+    "到期："+(u.expiresAt||"长期")];
+  if(u.note) lines.push("备注："+u.note);
+  return lines.join("\n");
+}
+function validateImportState(obj,existingProviders){
+  if(!obj||typeof obj!=="object"||Array.isArray(obj)) return {error:"导入内容不是 JSON 对象"};
+  for(const k of ["users","rules","subscriptions"])
+    if(obj[k]!==undefined && !Array.isArray(obj[k])) return {error:k+" 应为数组"};
+  const st=migrateState(obj);
+  if(st.secret && !/^[A-Za-z0-9._-]*$/.test(st.secret)) return {error:"secret 含非法字符"};
+  const seen=new Set();
+  for(const u of st.users){
+    const e=validateUser(u,st.users.filter(o=>o!==u));
+    if(e) return {error:"用户「"+(u.name||"?")+"」："+e};
+    if(!u.password) return {error:"用户「"+u.name+"」缺密码"};
+    if(seen.has(u.name)) return {error:"用户名重复："+u.name};
+    seen.add(u.name);
+  }
+  for(const r of st.rules){
+    if(r.kind==="link"){
+      if(!/^[A-Za-z0-9_-]{1,48}$/.test(r.name||"")) return {error:"规则链接名不合法："+r.name};
+      if(!validRuleUrl(r.url)) return {error:"规则链接不合法："+r.name};
+      if(!["domain","ipcidr","classical"].includes(r.behavior)) return {error:"规则命中类型不合法："+r.name};
+    }else{
+      const c=cleanManualValue(r.type,r.value);
+      if(c.error) return {error:"单条规则 "+r.type+" "+r.value+"："+c.error};
+    }
+    if(!["direct","proxy","reject"].includes(r.action)) return {error:"规则处理方式不合法"};
+    if(r.action==="proxy" && !r.group) return {error:"有规则选了代理但没选策略组"};
+  }
+  for(const x of st.subscriptions){
+    const e=validateSubscription(x,st.subscriptions.filter(o=>o!==x),existingProviders||[]);
+    if(e) return {error:"订阅「"+(x.name||"?")+"」："+e};
+  }
+  if(st.settings){
+    const e=validateSettings(st.settings);
+    if(e) return {error:"设置："+e};
+  }
+  return {state:st};
 }
 // === RULE LOGIC END ===
 
@@ -702,23 +972,221 @@ function renderStatus(){
   for(const [k,v] of rows){ box.appendChild(el("b",null,k)); box.appendChild(el("span",null,v)); }
 }
 const MODE_LABEL={fixed:"固定随机节点",round:"轮流换节点",group:"指定策略组"};
+let editUserIndex=-1;
 function renderUsers(){
   const box=document.getElementById("users"); box.textContent="";
   if(!state.users.length) box.appendChild(el("p","meta","还没有共享用户。"));
   state.users.forEach((u,i)=>{
-    const d=el("div","item"), t=el("div","title",u.name+" ");
-    const badge=el("span","badge"+(u.enabled?" on":""),u.enabled?"启用":"停用"); t.appendChild(badge);
+    const expired=userExpired(u);
+    const d=el("div","item"+((u.enabled&&!expired)?"":" off")), t=el("div","title",u.name+" ");
+    t.appendChild(el("span","badge"+((u.enabled&&!expired)?" on":""),
+      expired?"已到期停用":(u.enabled?"启用":"停用")));
     d.appendChild(t);
-    d.appendChild(el("div","meta","分配："+(MODE_LABEL[u.mode]||u.mode)+(u.mode==="group"?"（"+u.group+"）":"")));
+    d.appendChild(el("div","meta","分配："+(MODE_LABEL[u.mode]||u.mode)+(u.mode==="group"?"（"+u.group+"）":"")
+      +" · 到期："+(u.expiresAt||"长期")+(u.note?" · 备注："+u.note:"")));
     d.appendChild(el("div","meta","连接："+(status.lanIp||"手机局域网IP")+":"+(status.mixedPort||"7890")+"  用户名 "+u.name+"  密码 "+u.password));
     const row=el("div","row");
     const toggle=el("button","ghost small",u.enabled?"停用":"启用");
     toggle.onclick=()=>{u.enabled=!u.enabled; renderUsers();};
+    const edit=el("button","ghost small","编辑");
+    edit.onclick=()=>{
+      editUserIndex=i;
+      document.getElementById("u-name").value=u.name;
+      document.getElementById("u-pass").value=u.password;
+      document.getElementById("u-mode").value=u.mode;
+      document.getElementById("u-group").value=u.group||"";
+      document.getElementById("u-expires").value=u.expiresAt||"";
+      document.getElementById("u-note").value=u.note||"";
+      document.getElementById("btn-add-user").textContent="保存用户";
+      document.getElementById("btn-cancel-user").style.display="inline-block";
+    };
+    const share=el("button","ghost small","复制分享文本");
+    share.onclick=async()=>{
+      const text=shareText(u,status.lanIp,status.mixedPort||7890);
+      try{ await navigator.clipboard.writeText(text); msg("已复制 "+u.name+" 的分享文本"); }
+      catch(e){ msg(text); }
+    };
     const del=el("button","danger small","删除");
     del.onclick=()=>{state.users.splice(i,1); renderUsers();};
-    row.appendChild(toggle); row.appendChild(del); d.appendChild(row);
+    row.appendChild(toggle); row.appendChild(edit); row.appendChild(share); row.appendChild(del);
+    d.appendChild(row);
     box.appendChild(d);
   });
+}
+
+
+// ---- Subscription center ----
+let editSubIndex=-1;
+let selectedRegions=new Set(), selectedExcludes=new Set();
+let sublinkStatus=null;
+function renderPresetChips(){
+  const rc=document.getElementById("region-chips"); rc.textContent="";
+  REGION_PRESETS.forEach(r=>{
+    const b=el("button","chip"+(selectedRegions.has(r.label)?" sel-proxy":""),r.label);
+    b.type="button";
+    b.onclick=()=>{
+      selectedRegions.has(r.label)?selectedRegions.delete(r.label):selectedRegions.add(r.label);
+      document.getElementById("sub-filter").value=buildRegionFilter([...selectedRegions]);
+      renderPresetChips();
+    };
+    rc.appendChild(b);
+  });
+  const ec=document.getElementById("exclude-chips"); ec.textContent="";
+  EXCLUDE_PRESETS.forEach(r=>{
+    const b=el("button","chip"+(selectedExcludes.has(r.label)?" sel-reject":""),r.label);
+    b.type="button";
+    b.onclick=()=>{
+      selectedExcludes.has(r.label)?selectedExcludes.delete(r.label):selectedExcludes.add(r.label);
+      document.getElementById("sub-exclude").value=buildExcludeFilter([...selectedExcludes]);
+      renderPresetChips();
+    };
+    ec.appendChild(b);
+  });
+}
+function speedResultText(kind,name,d){
+  if(kind==="update") return "订阅「"+name+"」已刷新，耗时 "+d.elapsedMs+"ms";
+  if(kind==="provider") return "订阅「"+name+"」健康检查完成，耗时 "+d.elapsedMs+"ms（节点延迟在 zashboard 看）";
+  const entries=Object.entries(d.result||{}).filter(([,v])=>Number(v)>0);
+  if(!entries.length) return "策略组「"+name+"」测速完成但没有可用节点（全部超时），耗时 "+d.elapsedMs+"ms";
+  entries.sort((a,b)=>a[1]-b[1]);
+  const top=entries.slice(0,5).map(([n,v])=>n+" "+v+"ms").join(" · ");
+  return "策略组「"+name+"」可用节点 "+entries.length+" 个，最快："+top+"（总耗时 "+d.elapsedMs+"ms）";
+}
+async function runSpeedtest(kind,name){
+  const box=document.getElementById("speed-result"); box.textContent="";
+  box.appendChild(el("p","meta","正在测速「"+name+"」…"));
+  try{
+    const d=await backend("speedtest "+kind+" "+encodeURIComponent(name));
+    box.textContent="";
+    const pv=el("div","preview");
+    pv.appendChild(el("div","sent",speedResultText(kind,name,d)));
+    box.appendChild(pv);
+  }catch(e){
+    box.textContent="";
+    box.appendChild(el("p","meta warn","测速失败："+e.message));
+  }
+}
+function renderSubs(){
+  const box=document.getElementById("subs"); box.textContent="";
+  if(!state.subscriptions.length) box.appendChild(el("p","meta","还没有动态订阅。用下面表单添加，或从 SublinkPro 导入。"));
+  state.subscriptions.forEach((raw,i)=>{
+    const x=migrateSubscription(raw); state.subscriptions[i]=x;
+    const d=el("div","item"+(x.enabled?"":" off"));
+    const t=el("div","title",x.name+" ");
+    t.appendChild(el("span","badge"+(x.enabled?" on":""),x.enabled?"启用":"停用"));
+    d.appendChild(t);
+    d.appendChild(el("div","meta",x.url));
+    d.appendChild(el("div","meta","每 "+(x.interval>=86400?(x.interval/86400)+" 天":(x.interval/3600)+" 小时")+"更新"
+      +(x.filter?" · filter "+x.filter:"")+(x.excludeFilter?" · 排除 "+x.excludeFilter:"")
+      +(x.prefix||x.suffix?" · 节点名 "+(x.prefix||"")+"名称"+(x.suffix||""):"")));
+    const row=el("div","row");
+    const toggle=el("button","ghost small",x.enabled?"停用":"启用");
+    toggle.onclick=()=>{x.enabled=!x.enabled; renderSubs(); renderChain();};
+    const edit=el("button","ghost small","编辑");
+    edit.onclick=()=>{
+      editSubIndex=i;
+      document.getElementById("sub-name").value=x.name;
+      document.getElementById("sub-url").value=x.url;
+      document.getElementById("sub-interval").value=String(x.interval);
+      document.getElementById("sub-ua").value=x.userAgent;
+      document.getElementById("sub-filter").value=x.filter;
+      document.getElementById("sub-exclude").value=x.excludeFilter;
+      document.getElementById("sub-prefix").value=x.prefix;
+      document.getElementById("sub-suffix").value=x.suffix;
+      selectedRegions=new Set(REGION_PRESETS.filter(r=>x.filter===buildRegionFilter([r.label])).map(r=>r.label));
+      selectedExcludes=new Set(EXCLUDE_PRESETS.filter(r=>x.excludeFilter===buildExcludeFilter([r.label])).map(r=>r.label));
+      renderPresetChips();
+      document.getElementById("sub-form-title").textContent="编辑订阅「"+x.name+"」";
+      document.getElementById("btn-add-sub").textContent="保存订阅";
+      document.getElementById("btn-cancel-sub").style.display="inline-block";
+    };
+    const upd=el("button","ghost small","刷新");
+    upd.onclick=()=>runSpeedtest("update",x.name);
+    const spd=el("button","ghost small","测速");
+    spd.onclick=()=>runSpeedtest("provider",x.name);
+    const del=el("button","danger small","删除");
+    del.onclick=()=>{state.subscriptions.splice(i,1); renderSubs(); renderChain();};
+    row.appendChild(toggle); row.appendChild(edit); row.appendChild(upd); row.appendChild(spd); row.appendChild(del);
+    d.appendChild(row);
+    box.appendChild(d);
+  });
+}
+function resetSubForm(){
+  editSubIndex=-1; selectedRegions=new Set(); selectedExcludes=new Set();
+  ["sub-name","sub-url","sub-ua","sub-filter","sub-exclude","sub-prefix","sub-suffix"]
+    .forEach(id=>document.getElementById(id).value="");
+  document.getElementById("sub-form-title").textContent="添加订阅";
+  document.getElementById("btn-add-sub").textContent="添加订阅";
+  document.getElementById("btn-cancel-sub").style.display="none";
+  renderPresetChips();
+}
+function readSubForm(){
+  return migrateSubscription({
+    name:document.getElementById("sub-name").value,
+    url:document.getElementById("sub-url").value,
+    interval:document.getElementById("sub-interval").value,
+    userAgent:document.getElementById("sub-ua").value,
+    filter:document.getElementById("sub-filter").value.trim(),
+    excludeFilter:document.getElementById("sub-exclude").value.trim(),
+    prefix:document.getElementById("sub-prefix").value,
+    suffix:document.getElementById("sub-suffix").value,
+    enabled:true});
+}
+function renderChain(){
+  const front=document.getElementById("chain-front");
+  const landing=document.getElementById("chain-landing");
+  const curFront=state.chain.frontGroup, curLanding=state.chain.landingSub;
+  front.textContent=""; landing.textContent="";
+  const groups=(status.groups||[]).filter(g=>g&&!g.startsWith("SurfingWebUI-")&&!g.includes(","));
+  groups.forEach(g=>{const o=document.createElement("option"); o.value=g; o.textContent=g; front.appendChild(o);});
+  if(curFront && !groups.includes(curFront)){
+    const o=document.createElement("option"); o.value=curFront; o.textContent=curFront+"（当前配置不存在）"; front.appendChild(o);
+  }
+  state.subscriptions.filter(x=>x.enabled).forEach(x=>{
+    const o=document.createElement("option"); o.value=x.name; o.textContent=x.name; landing.appendChild(o);
+  });
+  document.getElementById("chain-enabled").checked=!!state.chain.enabled;
+  if(curFront) front.value=curFront;
+  if(curLanding) landing.value=curLanding;
+  const pv=document.getElementById("chain-preview"); pv.textContent="";
+  if(state.chain.enabled){
+    const err=validateChain(state.chain,state,status);
+    pv.appendChild(el("div","sent",err?("⚠ "+err)
+      :("本机 → "+state.chain.frontGroup+"（前置） → "+state.chain.landingSub+" 节点（落地） → 目标网站")));
+    if(!err) pv.appendChild(el("code",null,"策略组 SurfingWebUI-链式 · override dialer-proxy: "+state.chain.frontGroup));
+  }else{
+    pv.appendChild(el("div","sent","链式代理未启用"));
+  }
+}
+function readChain(){
+  state.chain={enabled:document.getElementById("chain-enabled").checked,
+    frontGroup:document.getElementById("chain-front").value||"",
+    landingSub:document.getElementById("chain-landing").value||""};
+}
+function renderSublink(){
+  const box=document.getElementById("sublink-status"); box.textContent="";
+  const st=sublinkStatus;
+  const rows=st?[["状态",!st.installed?"未安装":(st.running?"运行中":"已安装，未运行")],
+    ["版本",st.version],["端口",String(st.port)],["地址",st.url],
+    ["开机自启",st.autostart?"开":"关"]]
+    :[["状态","读取中/未读取"]];
+  for(const [k,v] of rows){ box.appendChild(el("b",null,k)); box.appendChild(el("span",null,v)); }
+  if(st) document.getElementById("sublink-autostart").checked=!!st.autostart;
+}
+async function refreshSublink(){
+  try{ const d=await backend("sublink-status"); sublinkStatus=d.sublink; }
+  catch(e){ sublinkStatus=null; }
+  renderSublink();
+}
+async function sublinkAction(cmd,doing){
+  msg(doing);
+  try{
+    const d=await backend(cmd);
+    sublinkStatus=d.sublink; renderSublink();
+    msg("完成。"+(sublinkStatus&&sublinkStatus.running
+      ?"SublinkPro 运行中，打开管理界面后立刻改默认密码 admin/123456。"
+      :"SublinkPro 当前未运行。"));
+  }catch(e){ msg("失败："+e.message); refreshSublink(); }
 }
 
 // ---- Four-step wizard UI ----
@@ -1103,16 +1571,20 @@ function buildPayload(){
   const f=buildFragments(state,status);
   return "===STATE===\n"+JSON.stringify(state)+"\n===AUTH===\n"+f.auth
     +"===GROUPS===\n"+f.groups+"===PROVIDERS===\n"+f.providers
-    +"===RULES===\n"+f.ruleLines+"===SETTINGS===\n"+f.settings;
+    +"===SUBSCRIPTIONS===\n"+f.subscriptions
+    +"===RULES===\n"+f.ruleLines+"===EXPIRY===\n"+f.expiry
+    +"===SETTINGS===\n"+f.settings;
 }
 
 // ---- Actions ----
 async function refresh(){
   status=await backend("status"); renderStatus(); renderUsers(); renderBackups();
+  renderSubs(); renderChain(); refreshSublink();
   renderWizards(); renderRules(); fillSettingsFromStatus(); renderSettings();
 }
 async function init(){
-  updateManualHint(); renderWizards(); renderRules();
+  updateManualHint(); renderPresetChips(); renderSubs(); renderChain(); renderSublink();
+  renderWizards(); renderRules();
   if(!window.ksu || typeof window.ksu.exec!=="function"){
     document.getElementById("nobridge").style.display="block"; return;
   }
@@ -1126,7 +1598,8 @@ async function init(){
     document.getElementById("allow-lan").checked=state.allowLan!==false;
     await refresh();
     const gr=status.globalRules||{};
-    const hasFragments=state.rules.some(r=>r.enabled)||state.users.some(u=>u.enabled);
+    const hasFragments=state.rules.some(r=>r.enabled)||state.users.some(u=>u.enabled)
+      ||state.subscriptions.some(x=>x.enabled)||state.chain.enabled;
     const hasGlobal=hasFragments||!!state.settings;
     if(hasGlobal && ((hasFragments && !gr.markers) || !gr.payload)){
       try{
@@ -1148,18 +1621,30 @@ document.getElementById("btn-reload").onclick=async()=>{
   catch(e){ lastReloadLocal={status:"failed",reason:e.message};
     msg(e.message+"。配置没丢，可点「重启服务」兜底。"); refresh().catch(()=>{}); } };
 document.getElementById("btn-add-user").onclick=()=>{
-  const name=document.getElementById("u-name").value.trim();
   let pass=document.getElementById("u-pass").value.trim();
-  const mode=document.getElementById("u-mode").value;
-  const group=document.getElementById("u-group").value.trim();
-  if(!/^[A-Za-z0-9_-]{1,32}$/.test(name)) return msg("用户名只能用字母、数字、_、-");
-  if(state.users.some(u=>u.name===name)) return msg("用户名已存在");
-  if(pass && /[\s:"'\\]/.test(pass)) return msg("密码不能含空格、冒号、引号、反斜杠");
-  if(!pass) pass=genPassword(16);
-  if(mode==="group" && (!group || group.includes(","))) return msg("请填写指定策略组名（不能含逗号）");
-  state.users.push({name,password:pass,mode,group,enabled:true});
-  document.getElementById("u-name").value=""; document.getElementById("u-pass").value="";
-  renderUsers(); msg("已添加用户 "+name+"，点“应用并热重载”后生效");
+  if(!pass && editUserIndex<0) pass=genPassword(16);
+  const u={name:document.getElementById("u-name").value.trim(),password:pass,
+    mode:document.getElementById("u-mode").value,
+    group:document.getElementById("u-group").value.trim(),
+    expiresAt:document.getElementById("u-expires").value,
+    note:document.getElementById("u-note").value.trim(),
+    enabled:editUserIndex>=0?state.users[editUserIndex].enabled:true};
+  if(!u.password) return msg("密码不能为空");
+  const err=validateUser(u,state.users.filter((o,i)=>i!==editUserIndex));
+  if(err) return msg(err);
+  if(editUserIndex>=0){ state.users[editUserIndex]=u; msg("已保存用户 "+u.name+"，点“应用并热重载”后生效"); }
+  else { state.users.push(u); msg("已添加用户 "+u.name+"，点“应用并热重载”后生效"); }
+  editUserIndex=-1;
+  ["u-name","u-pass","u-group","u-expires","u-note"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("btn-add-user").textContent="添加用户";
+  document.getElementById("btn-cancel-user").style.display="none";
+  renderUsers();
+};
+document.getElementById("btn-cancel-user").onclick=()=>{
+  editUserIndex=-1;
+  ["u-name","u-pass","u-group","u-expires","u-note"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("btn-add-user").textContent="添加用户";
+  document.getElementById("btn-cancel-user").style.display="none";
 };
 
 // rule form wiring (four-step wizard)
@@ -1232,7 +1717,15 @@ document.getElementById("btn-backup").onclick=async()=>{
 document.getElementById("btn-apply").onclick=async()=>{
   state.secret=document.getElementById("secret").value.trim();
   state.allowLan=document.getElementById("allow-lan").checked;
-  state.settings=readSettings();
+  state.settings=readSettings(); readChain();
+  for(const x of state.subscriptions){
+    const e=validateSubscription(x,state.subscriptions.filter(o=>o!==x),status.providers||[]);
+    if(e) return msg("订阅「"+(x.name||"?")+"」："+e);
+  }
+  if(state.chain.enabled){
+    const e=validateChain(state.chain,state,status);
+    if(e) return msg("链式代理："+e);
+  }
   if(!/^[A-Za-z0-9._-]*$/.test(state.secret)) return msg("secret 只能用字母、数字、.、_、-");
   const serr=validateSettings(state.settings);
   if(serr) return msg("设置不合法："+serr);
@@ -1244,6 +1737,79 @@ document.getElementById("btn-apply").onclick=async()=>{
     refresh();
   }catch(e){ msg("应用失败："+e.message); }
 };
+// subscription center wiring
+document.getElementById("btn-add-sub").onclick=()=>{
+  const x=readSubForm();
+  if(editSubIndex>=0) x.enabled=state.subscriptions[editSubIndex].enabled;
+  const err=validateSubscription(x,
+    state.subscriptions.filter((o,i)=>i!==editSubIndex),status.providers||[]);
+  if(err) return msg(err);
+  if(editSubIndex>=0){ state.subscriptions[editSubIndex]=x; msg("已保存订阅「"+x.name+"」，点“应用并热重载”后生效"); }
+  else { state.subscriptions.push(x); msg("已添加订阅「"+x.name+"」，点“应用并热重载”后生效，节点在「SurfingWebUI-订阅」组"); }
+  resetSubForm(); renderSubs(); renderChain();
+};
+document.getElementById("btn-cancel-sub").onclick=resetSubForm;
+document.getElementById("btn-speed-subgroup").onclick=()=>runSpeedtest("group","SurfingWebUI-订阅");
+["chain-enabled","chain-front","chain-landing"].forEach(id=>
+  document.getElementById(id).addEventListener("change",()=>{readChain(); renderChain();}));
+document.getElementById("btn-sublink-install").onclick=()=>
+  sublinkAction("sublink-install","正在下载 SublinkPro v1.3.3（约25MB）并校验 SHA256…");
+document.getElementById("btn-sublink-start").onclick=()=>
+  sublinkAction("sublink-start","正在启动 SublinkPro…");
+document.getElementById("btn-sublink-stop").onclick=()=>
+  sublinkAction("sublink-stop","正在停止 SublinkPro…");
+document.getElementById("btn-sublink-restart").onclick=()=>
+  sublinkAction("sublink-restart","正在重启 SublinkPro…");
+document.getElementById("sublink-autostart").addEventListener("change",e=>
+  sublinkAction("sublink-autostart "+(e.target.checked?"on":"off"),
+    e.target.checked?"正在开启开机自启…":"正在关闭开机自启…"));
+document.getElementById("btn-sublink-log").onclick=async()=>{
+  const pre=document.getElementById("sublink-log");
+  try{
+    const d=await backend("sublink-log");
+    pre.style.display="block";
+    pre.textContent=(d.lines||[]).join("\n")||"（日志为空）";
+  }catch(e){ msg("读日志失败："+e.message); }
+};
+document.getElementById("btn-bridge-import").onclick=async()=>{
+  const x=migrateSubscription({name:document.getElementById("bridge-name").value,
+    url:document.getElementById("bridge-url").value,interval:86400,enabled:true});
+  const err=validateSubscription(x,state.subscriptions,status.providers||[]);
+  if(err) return msg("导入失败："+err);
+  state.subscriptions.push(x); renderSubs(); renderChain();
+  msg("已加入订阅「"+x.name+"」，正在应用并热重载…");
+  document.getElementById("btn-apply").click();
+};
+// state export / import
+document.getElementById("btn-export").onclick=()=>{
+  state.settings=readSettings(); readChain();
+  document.getElementById("export-box").value=JSON.stringify(state,null,2);
+  msg("已生成导出（含密码与订阅链接，别外传）");
+};
+document.getElementById("btn-copy-export").onclick=async()=>{
+  const box=document.getElementById("export-box");
+  if(!box.value) document.getElementById("btn-export").click();
+  try{ await navigator.clipboard.writeText(box.value); msg("已复制导出 JSON"); }
+  catch(e){ box.select(); msg("复制失败，已选中导出文本，请手动复制"); }
+};
+document.getElementById("btn-import").onclick=async()=>{
+  let obj;
+  try{ obj=JSON.parse(document.getElementById("import-box").value); }
+  catch(e){ return msg("导入失败：不是合法 JSON"); }
+  const r=validateImportState(obj,status.providers||[]);
+  if(r.error) return msg("导入校验失败："+r.error);
+  try{
+    const d=await backend("backup");
+    document.getElementById("export-box").value=JSON.stringify(state,null,2);
+    state=r.state;
+    document.getElementById("secret").value=state.secret||"";
+    document.getElementById("allow-lan").checked=state.allowLan!==false;
+    settingsFilled=true;
+    renderUsers(); renderSubs(); renderChain(); renderRules(); renderSettings(); renderWizards();
+    msg("导入成功（已备份当前配置 "+d.backup+"，原状态在导出框留底）。检查无误后点“应用并热重载”生效。");
+  }catch(e){ msg("导入前备份失败，已取消导入："+e.message); }
+};
+
 init();
 </script>
 </body>
