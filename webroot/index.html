@@ -72,6 +72,7 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
 <body>
 <h1>Surfing 控制面板</h1>
 <div class="sub">模块 WebUI · 补 App / zashboard 没有的配置管理</div>
+<div id="nav" class="row" style="position:sticky;top:0;z-index:5;background:var(--bg,#fff);padding:6px 0;flex-wrap:wrap"></div>
 <div id="nobridge" class="card" style="display:none">
   <h2>未检测到管理器桥</h2>
   <p class="meta">请在 SukiSU Nova / KernelSU / APatch 的模块页打开本面板。也可以直接打开原面板：<a href="http://127.0.0.1:9090/ui">http://127.0.0.1:9090/ui</a></p>
@@ -351,6 +352,74 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
   <p class="meta warn">开 allow-lan 又不设 secret 时，同 WiFi/热点的人能打开 9090 面板改你的配置。</p>
 </section>
 
+
+<section class="card"><h2>节点与策略组</h2>
+  <p class="meta">经控制器实时拉取，点节点即切换（运行时选择，重启后按内核记录恢复）。</p>
+  <div class="row"><button id="btn-nodes" class="ghost">拉取节点/策略组</button>
+  <button id="btn-nodes-speed" class="ghost">全部组测速</button></div>
+  <div id="nodes-box"></div>
+  <h3>策略组编辑器</h3>
+  <label>组名</label><input id="g-name" autocomplete="off" placeholder="如 AI-自动">
+  <label>类型</label><select id="g-type">
+    <option value="select">select 手动选择</option><option value="url-test">url-test 自动最快</option>
+    <option value="fallback">fallback 故障转移</option><option value="load-balance">load-balance 负载均衡</option></select>
+  <label>成员（逗号分隔：已有组名/DIRECT/REJECT/SurfingWebUI-订阅）</label>
+  <input id="g-members" autocomplete="off" placeholder="SurfingWebUI-订阅,DIRECT">
+  <label>测速 URL / 间隔秒 / 容差</label>
+  <div class="row"><input id="g-url" value="https://www.gstatic.com/generate_204">
+  <input id="g-interval" type="number" value="300"><input id="g-tolerance" type="number" value="50"></div>
+  <button id="btn-add-group">添加策略组</button>
+  <div id="groups-box"></div>
+</section>
+
+<section class="card"><h2>规则模板</h2>
+  <p class="meta">一键套用生成全局规则（来源 MetaCubeX/meta-rules-dat），套用后可在分流规则里删改。走代理模板用下面选的组。</p>
+  <label>代理目标组</label><input id="tpl-group" autocomplete="off" placeholder="如 SurfingWebUI-订阅">
+  <div id="templates-box"></div>
+</section>
+
+<section class="card"><h2>DNS 与 Hosts</h2>
+  <p class="meta">逗号分隔。nameserver 建议用国内 DoH，fallback 用可信 DoH；改 DNS 可能影响分流与泄漏，应用后热重载。留空=不改现有。</p>
+  <label>nameserver</label><input id="dns-ns" autocomplete="off" placeholder="https://doh.pub/dns-query,223.5.5.5">
+  <label>fallback</label><input id="dns-fb" autocomplete="off" placeholder="https://dns.google/dns-query,1.1.1.1">
+  <label>fake-ip-filter</label><input id="dns-filter" autocomplete="off" placeholder="*.lan,+.local">
+  <h3>Hosts</h3>
+  <div class="row"><input id="host-domain" placeholder="example.com"><input id="host-ip" placeholder="1.2.3.4">
+  <button id="btn-add-host" class="ghost">添加</button></div>
+  <div id="hosts-box"></div>
+</section>
+
+<section class="card"><h2>流量与连接</h2>
+  <div class="row"><button id="btn-conns" class="ghost">拉取连接汇总</button>
+  <button id="btn-conns-close" class="danger">断开全部连接</button></div>
+  <div id="conns-box"></div>
+</section>
+
+<section class="card"><h2>工具诊断</h2>
+  <div class="row"><button id="btn-diag" class="ghost">一键诊断（出口IP/健康）</button>
+  <button id="btn-geo" class="ghost">更新 GEO 数据</button>
+  <button id="btn-flush" class="ghost">清 FakeIP/DNS 缓存</button></div>
+  <label>DNS 解析测试（经控制器 /dns/query）</label>
+  <div class="row"><input id="dns-test" placeholder="www.google.com"><button id="btn-dns-test" class="ghost">查询</button></div>
+  <div id="diag-box"></div>
+  <h3>定时与自动化</h3>
+  <p class="meta">模块无常驻 cron：到期刷新在打开面板/应用时检查并执行（等价替代，明示）。0=关。</p>
+  <label>订阅/规则集刷新间隔（小时）</label><input id="auto-hours" type="number" min="0" max="720">
+  <div class="row"><button id="btn-refresh-all" class="ghost">立即刷新全部订阅/规则集</button></div>
+  <h3>失败通知 Webhook</h3>
+  <label>类型</label><select id="wh-type"><option value="bark">Bark</option>
+  <option value="serverchan">Server酱</option><option value="pushdeer">PushDeer</option>
+  <option value="dingtalk">钉钉</option></select>
+  <label>Webhook https 链接（含密钥，别外传）</label><input id="wh-url" autocomplete="off">
+  <button id="btn-wh-test" class="ghost">发送测试通知</button>
+</section>
+
+<section class="card"><h2>备份日志</h2>
+  <div class="row"><button id="btn-log-global" class="ghost">全局规则日志</button>
+  <button id="btn-log-module" class="ghost">模块运行日志</button></div>
+  <pre id="log-box" style="white-space:pre-wrap;word-break:break-all;font-size:12px"></pre>
+</section>
+
 <section class="card"><h2>应用与备份</h2>
   <div class="row">
     <button id="btn-apply">应用并热重载</button>
@@ -431,7 +500,8 @@ function migrateRule(r){
 }
 function migrateState(s){
   const out={users:[],rules:[],subscriptions:[],chain:{enabled:false,frontGroup:"",landingSub:""},
-    secret:"",allowLan:true,settings:null};
+    secret:"",allowLan:true,settings:null,groups:[],dns:{nameserver:"",fallback:"",fakeipFilter:""},
+    hosts:[],automation:{refreshHours:0,lastRefresh:0},webhook:{type:"bark",url:""}};
   if(s&&typeof s==="object"){
     if(Array.isArray(s.users)) out.users=s.users;
     if(Array.isArray(s.rules)) out.rules=s.rules.map(migrateRule);
@@ -441,6 +511,14 @@ function migrateState(s){
     if(typeof s.secret==="string") out.secret=s.secret;
     if(s.allowLan!==undefined) out.allowLan=s.allowLan;
     if(s.settings&&typeof s.settings==="object") out.settings=normalizeSettings(s.settings);
+    if(Array.isArray(s.groups)) out.groups=s.groups;
+    if(s.dns&&typeof s.dns==="object") out.dns={nameserver:String(s.dns.nameserver||""),
+      fallback:String(s.dns.fallback||""),fakeipFilter:String(s.dns.fakeipFilter||"")};
+    if(Array.isArray(s.hosts)) out.hosts=s.hosts;
+    if(s.automation&&typeof s.automation==="object") out.automation={
+      refreshHours:Number(s.automation.refreshHours)||0,lastRefresh:Number(s.automation.lastRefresh)||0};
+    if(s.webhook&&typeof s.webhook==="object") out.webhook={
+      type:String(s.webhook.type||"bark"),url:String(s.webhook.url||"")};
   }
   return out;
 }
@@ -684,6 +762,11 @@ function buildFragments(state,status,today){
   if(chainProvider){
     groupBlocks.push("  - name: "+q("SurfingWebUI-链式")+"\n    type: select\n    proxies:\n      - DIRECT\n    use:\n      - "+q(chainProvider.name));
   }
+  (state.groups||[]).filter(g=>g.enabled!==false).forEach(g=>{
+    const e=validateCustomGroup(g,state,status);
+    if(e) throw new Error("策略组「"+(g.name||"?")+"」："+e);
+    groupBlocks.push(customGroupYaml(g));
+  });
   if(groupBlocks.length)
     groups="  # >>> SurfingWebUI:groups\n"+groupBlocks.join("\n")+"\n  # <<< SurfingWebUI:groups\n";
   const linkRules=rules.filter(r=>r.kind==="link");
@@ -713,7 +796,15 @@ function buildFragments(state,status,today){
   if(lines.length) ruleLines="  # >>> SurfingWebUI:rules\n"+lines.join("\n")+"\n  # <<< SurfingWebUI:rules\n";
   const expiry=allUsers.filter(u=>u.expiresAt).map(u=>u.name+"\t"+u.expiresAt).join("\n");
   const settings=settingsLines(state);
-  return {auth,groups,providers,subscriptions,ruleLines,settings,
+  const d=state.dns||{};
+  const dnshosts="dns_nameserver="+(d.nameserver||"")+"\ndns_fallback="+(d.fallback||"")
+    +"\ndns_fakeip_filter="+(d.fakeipFilter||"")+"\n";
+  const hostRows=(state.hosts||[]).filter(h=>h.enabled!==false);
+  hostRows.forEach(h=>{ const e=validateHost(h); if(e) throw new Error("Hosts「"+(h.domain||"?")+"」："+e); });
+  const hosts=hostRows.length?"  # >>> SurfingWebUI:hosts\n"
+    +hostRows.map(h=>"  "+q(h.domain)+": "+q(h.ip)).join("\n")
+    +"\n  # <<< SurfingWebUI:hosts\n":"";
+  return {auth,groups,providers,subscriptions,ruleLines,settings,dnshosts,hosts,
     expiry:expiry?expiry+"\n":""};
 }
 
@@ -905,6 +996,78 @@ function validateImportState(obj,existingProviders){
   }
   return {state:st};
 }
+
+// ---- v2.0 custom groups / templates / dns / hosts (pure) ----
+function validateCustomGroup(g,state,status){
+  if(!g||!/^[^\s,]{1,40}$/.test(String(g.name||""))) return "组名不能为空且不能含空格逗号";
+  if(!["select","url-test","fallback","load-balance"].includes(g.type)) return "类型不合法";
+  const members=(g.members||[]).filter(Boolean);
+  if(!members.length) return "至少选一个成员";
+  const mine=(state.groups||[]).map(x=>x.name);
+  for(const m of members){
+    if(m===g.name) return "成员不能包含自己（循环引用）";
+    if(mine.includes(m)){
+      const other=(state.groups||[]).find(x=>x.name===m);
+      if(other&&(other.members||[]).includes(g.name)) return "与组「"+m+"」互相引用（循环）";
+    }
+  }
+  if(g.type!=="select"){
+    if(g.url&&!/^https?:\/\/[^\s"']+$/.test(g.url)) return "测速 URL 不合法";
+    if(g.interval&&!(Number(g.interval)>=10&&Number(g.interval)<=86400)) return "测速间隔应在 10-86400 秒";
+    if(g.tolerance&&!(Number(g.tolerance)>=0&&Number(g.tolerance)<=1000)) return "容差应在 0-1000";
+  }
+  return "";
+}
+function customGroupYaml(g){
+  let y="  - name: "+q(g.name)+"\n    type: "+g.type+"\n    proxies:\n"
+    +(g.members||[]).map(m=>"      - "+q(m)).join("\n");
+  if(g.type!=="select"){
+    y+="\n    url: "+q(g.url||"https://www.gstatic.com/generate_204")
+      +"\n    interval: "+(Number(g.interval)||300);
+    if(g.type==="url-test") y+="\n    tolerance: "+(Number(g.tolerance)||50);
+    if(g.type==="load-balance") y+="\n    strategy: "+(g.strategy==="round-robin"?"round-robin":"consistent-hashing");
+  }
+  return y;
+}
+function validateHost(h){
+  if(!validDomain(String(h.domain||"").toLowerCase())) return "域名不合法";
+  if(ipv4ToInt(h.ip)==null && !/^[0-9a-fA-F:]+$/.test(String(h.ip||""))) return "IP 不合法";
+  return "";
+}
+const RULE_TEMPLATES=[
+ {id:"cn-direct",name:"国内直连",desc:"geosite/geoip 中国大陆直连（MetaCubeX meta-rules-dat）",
+  rules:[{name:"tpl-geosite-cn",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs",behavior:"domain",format:"mrs",action:"direct"},
+         {name:"tpl-geoip-cn",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs",behavior:"ipcidr",format:"mrs",action:"direct"}]},
+ {id:"ads",name:"广告拦截",desc:"category-ads-all 拒绝（MetaCubeX meta-rules-dat）",
+  rules:[{name:"tpl-ads",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs",behavior:"domain",format:"mrs",action:"reject"}]},
+ {id:"ai",name:"AI 服务走代理",desc:"category-ai-!cn 走所选策略组",
+  rules:[{name:"tpl-ai",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ai-!cn.mrs",behavior:"domain",format:"mrs",action:"proxy"}]},
+ {id:"media",name:"流媒体走代理",desc:"category-entertainment 走所选策略组",
+  rules:[{name:"tpl-media",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-entertainment.mrs",behavior:"domain",format:"mrs",action:"proxy"}]},
+ {id:"games",name:"游戏走代理",desc:"category-games 走所选策略组",
+  rules:[{name:"tpl-games",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-games.mrs",behavior:"domain",format:"mrs",action:"proxy"}]},
+ {id:"private",name:"局域网直连",desc:"private 域名/IP 直连",
+  rules:[{name:"tpl-private",url:"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/private.mrs",behavior:"domain",format:"mrs",action:"direct"}]}
+];
+function templateRules(tpl,group){
+  return tpl.rules.map(r=>({kind:"link",name:r.name,url:r.url,behavior:r.behavior,format:r.format,
+    interval:86400,action:r.action,group:r.action==="proxy"?(group||""):"",rejectDrop:false,enabled:true}));
+}
+function aggregateConnections(conns){
+  const byUser={},byHost={},byChain={}; let up=0,down=0;
+  (conns||[]).forEach(c=>{
+    const u=(c.metadata&&c.metadata.inboundUser)||"(本机)";
+    const h=(c.metadata&&(c.metadata.host||c.metadata.destinationIP))||"?";
+    const ch=(c.chains&&c.chains[0])||"?";
+    up+=c.upload||0; down+=c.download||0;
+    byUser[u]=(byUser[u]||0)+(c.upload||0)+(c.download||0);
+    byHost[h]=(byHost[h]||0)+(c.upload||0)+(c.download||0);
+    byChain[ch]=(byChain[ch]||0)+(c.upload||0)+(c.download||0);
+  });
+  const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  return {count:(conns||[]).length,up,down,byUser:top(byUser),byHost:top(byHost),byChain:top(byChain)};
+}
+
 // === RULE LOGIC END ===
 
 // ---- Bridge: SukiSU Nova / KernelSU callback form + Promise fallback ----
@@ -1567,23 +1730,219 @@ function fillSettingsFromStatus(){
 }
 
 function buildPayload(){
+  if(document.getElementById("dns-ns")) readV2State();
   state.rules=state.rules.map(migrateRule);
   const f=buildFragments(state,status);
   return "===STATE===\n"+JSON.stringify(state)+"\n===AUTH===\n"+f.auth
     +"===GROUPS===\n"+f.groups+"===PROVIDERS===\n"+f.providers
     +"===SUBSCRIPTIONS===\n"+f.subscriptions
     +"===RULES===\n"+f.ruleLines+"===EXPIRY===\n"+f.expiry
+    +"===DNSHOSTS===\n"+f.dnshosts+"===HOSTS===\n"+f.hosts
     +"===SETTINGS===\n"+f.settings;
+}
+
+
+// ---- v2.0 nodes/groups/templates/dns/connections/diag/logs ----
+async function api(method,path,body){
+  const d=await backend("api "+method+" "+b64(path)+(body?" "+b64(JSON.stringify(body)):""));
+  if(d.http>=400) throw new Error("控制器 HTTP "+d.http);
+  return d.result;
+}
+function fmtBytes(n){ if(n<1024)return n+"B"; if(n<1048576)return (n/1024).toFixed(1)+"KB";
+  if(n<1073741824)return (n/1048576).toFixed(1)+"MB"; return (n/1073741824).toFixed(2)+"GB"; }
+const NAV=[["首页状态","状态"],["订阅中心","订阅中心"],["节点与策略组","节点与策略组"],
+ ["分流规则","分流规则"],["共享用户","7890 共享用户"],["设置","设置"],["工具诊断","工具诊断"],["备份日志","备份日志"]];
+function renderNav(){
+  const nav=document.getElementById("nav"); nav.textContent="";
+  NAV.forEach(([label,h2])=>{
+    const b=el("button","ghost small",label);
+    b.onclick=()=>{ document.querySelectorAll("section.card h2").forEach(h=>{
+      if(h.textContent.trim()===h2) h.parentElement.scrollIntoView({behavior:"smooth"}); }); };
+    nav.appendChild(b);
+  });
+}
+async function loadNodes(speedAll){
+  const box=document.getElementById("nodes-box"); box.textContent="拉取中…";
+  try{
+    const data=await api("GET","/proxies"); const all=data.proxies||{};
+    box.textContent="";
+    const groups=Object.values(all).filter(x=>Array.isArray(x.all));
+    if(!groups.length) box.appendChild(el("p","meta","没有策略组数据"));
+    for(const g of groups){
+      const d=el("div","item");
+      d.appendChild(el("div","title",g.name+" · "+g.type+" · 当前 "+(g.now||"-")));
+      const row=el("div","row"); row.style.flexWrap="wrap";
+      (g.all||[]).slice(0,60).forEach(n=>{
+        const node=all[n]; const hist=node&&node.history&&node.history.length?node.history[node.history.length-1].delay:null;
+        const b=el("button",(g.now===n?"":"ghost ")+"small",n+(hist?" "+hist+"ms":""));
+        b.onclick=async()=>{ try{ await api("PUT","/proxies/"+encodeURIComponent(g.name),{name:n});
+          msg("已切换 "+g.name+" → "+n); loadNodes(false); }catch(e){ msg("切换失败："+e.message); } };
+        row.appendChild(b);
+      });
+      const sp=el("button","ghost small","测速");
+      sp.onclick=async()=>{ try{ const r=await backend("speedtest group "+encodeURIComponent(g.name));
+        msg(g.name+" 测速完成 "+r.elapsedMs+"ms"); loadNodes(false); }catch(e){ msg("测速失败："+e.message); } };
+      row.appendChild(sp); d.appendChild(row); box.appendChild(d);
+      if(speedAll){ try{ await backend("speedtest group "+encodeURIComponent(g.name)); }catch(e){} }
+    }
+    if(speedAll){ msg("全部组测速完成"); loadNodes(false); }
+  }catch(e){ box.textContent=""; box.appendChild(el("p","meta","拉取失败："+e.message)); }
+}
+function renderGroups(){
+  const box=document.getElementById("groups-box"); box.textContent="";
+  (state.groups||[]).forEach((g,i)=>{
+    const d=el("div","item"); d.appendChild(el("div","title",g.name+" · "+g.type));
+    d.appendChild(el("div","meta","成员："+(g.members||[]).join(", ")));
+    const del=el("button","danger small","删除");
+    del.onclick=()=>{ state.groups.splice(i,1); renderGroups(); };
+    d.appendChild(del); box.appendChild(d);
+  });
+}
+function renderTemplates(){
+  const box=document.getElementById("templates-box"); box.textContent="";
+  RULE_TEMPLATES.forEach(t=>{
+    const d=el("div","item"); d.appendChild(el("div","title",t.name));
+    d.appendChild(el("div","meta",t.desc));
+    const b=el("button","ghost small","套用");
+    b.onclick=()=>{
+      const group=document.getElementById("tpl-group").value.trim();
+      const rs=templateRules(t,group);
+      if(rs.some(r=>r.action==="proxy"&&!r.group)) return msg("先填代理目标组");
+      rs.forEach(r=>{ state.rules=state.rules.filter(x=>x.name!==r.name); state.rules.push(r); });
+      renderRules(); msg("已套用模板「"+t.name+"」，点应用并热重载生效，可在分流规则删改");
+    };
+    d.appendChild(b); box.appendChild(d);
+  });
+}
+function renderDnsHosts(){
+  document.getElementById("dns-ns").value=(state.dns||{}).nameserver||"";
+  document.getElementById("dns-fb").value=(state.dns||{}).fallback||"";
+  document.getElementById("dns-filter").value=(state.dns||{}).fakeipFilter||"";
+  const box=document.getElementById("hosts-box"); box.textContent="";
+  (state.hosts||[]).forEach((h,i)=>{
+    const d=el("div","item"); d.appendChild(el("div","title",h.domain+" → "+h.ip));
+    const del=el("button","danger small","删除");
+    del.onclick=()=>{ state.hosts.splice(i,1); renderDnsHosts(); };
+    d.appendChild(del); box.appendChild(d);
+  });
+  document.getElementById("auto-hours").value=(state.automation||{}).refreshHours||0;
+  document.getElementById("wh-type").value=(state.webhook||{}).type||"bark";
+  document.getElementById("wh-url").value=(state.webhook||{}).url||"";
+}
+function readV2State(){
+  state.dns={nameserver:document.getElementById("dns-ns").value.trim(),
+    fallback:document.getElementById("dns-fb").value.trim(),
+    fakeipFilter:document.getElementById("dns-filter").value.trim()};
+  state.automation={refreshHours:Number(document.getElementById("auto-hours").value)||0,
+    lastRefresh:(state.automation||{}).lastRefresh||0};
+  state.webhook={type:document.getElementById("wh-type").value,
+    url:document.getElementById("wh-url").value.trim()};
+}
+async function loadConns(){
+  const box=document.getElementById("conns-box"); box.textContent="拉取中…";
+  try{
+    const data=await api("GET","/connections");
+    const agg=aggregateConnections(data.connections||[]);
+    box.textContent="";
+    box.appendChild(el("p","meta","连接 "+agg.count+" · 累计上行 "+fmtBytes(data.uploadTotal||agg.up)
+      +" 下行 "+fmtBytes(data.downloadTotal||agg.down)+"（当前连接聚合为近似，短连接可能漏计）"));
+    [["按用户",agg.byUser],["按域名",agg.byHost],["按策略链",agg.byChain]].forEach(([t,rows])=>{
+      box.appendChild(el("h3",null,t));
+      rows.forEach(([k,v])=>box.appendChild(el("div","meta",k+" · "+fmtBytes(v))));
+    });
+    (data.connections||[]).slice(0,30).forEach(c=>{
+      const d=el("div","item");
+      d.appendChild(el("div","title",((c.metadata||{}).host||(c.metadata||{}).destinationIP||"?")
+        +" · "+((c.metadata||{}).inboundUser||"本机")+" · "+(c.rule||"")+" → "+((c.chains||[])[0]||"")));
+      const b=el("button","danger small","断开");
+      b.onclick=async()=>{ try{ await api("DELETE","/connections/"+encodeURIComponent(c.id));
+        msg("已断开连接"); loadConns(); }catch(e){ msg("断开失败："+e.message); } };
+      d.appendChild(b); box.appendChild(d);
+    });
+  }catch(e){ box.textContent=""; box.appendChild(el("p","meta","拉取失败："+e.message)); }
+}
+async function refreshAllProviders(){
+  let ok=0,fail=0;
+  for(const x of (state.subscriptions||[]).filter(x=>x.enabled)){
+    try{ await backend("speedtest update "+encodeURIComponent(x.name)); ok++; }catch(e){ fail++; }
+  }
+  for(const r of (state.rules||[]).filter(r=>r.enabled&&r.kind==="link")){
+    try{ await api("PUT","/providers/rules/"+encodeURIComponent(r.name)); ok++; }catch(e){ fail++; }
+  }
+  state.automation.lastRefresh=Date.now();
+  msg("刷新完成：成功 "+ok+"，失败 "+fail);
+  if(fail&&state.webhook&&state.webhook.url){
+    try{ await backend("webhook "+state.webhook.type+" "+b64(state.webhook.url)+" "+b64("Surfing 刷新失败 "+fail+" 项")); }catch(e){}
+  }
+}
+function bindV2(){
+  renderNav(); renderGroups(); renderTemplates(); renderDnsHosts();
+  document.getElementById("btn-nodes").onclick=()=>loadNodes(false);
+  document.getElementById("btn-nodes-speed").onclick=()=>loadNodes(true);
+  document.getElementById("btn-add-group").onclick=()=>{
+    const g={name:document.getElementById("g-name").value.trim(),
+      type:document.getElementById("g-type").value,
+      members:document.getElementById("g-members").value.split(",").map(x=>x.trim()).filter(Boolean),
+      url:document.getElementById("g-url").value.trim(),
+      interval:Number(document.getElementById("g-interval").value)||300,
+      tolerance:Number(document.getElementById("g-tolerance").value)||50,enabled:true};
+    const e=validateCustomGroup(g,state,status);
+    if(e) return msg(e);
+    if((state.groups||[]).some(x=>x.name===g.name)) return msg("组名已存在");
+    state.groups.push(g); renderGroups(); msg("已添加策略组，点应用并热重载生效");
+  };
+  document.getElementById("btn-add-host").onclick=()=>{
+    const h={domain:document.getElementById("host-domain").value.trim().toLowerCase(),
+      ip:document.getElementById("host-ip").value.trim(),enabled:true};
+    const e=validateHost(h); if(e) return msg(e);
+    state.hosts.push(h); renderDnsHosts(); msg("已添加 Hosts，点应用并热重载生效");
+  };
+  document.getElementById("btn-conns").onclick=loadConns;
+  document.getElementById("btn-conns-close").onclick=async()=>{
+    try{ await api("DELETE","/connections"); msg("已断开全部连接"); loadConns(); }
+    catch(e){ msg("失败："+e.message); } };
+  document.getElementById("btn-diag").onclick=async()=>{
+    const box=document.getElementById("diag-box"); box.textContent="诊断中…";
+    try{ const d=await backend("diag"); box.textContent="";
+      box.appendChild(el("p","meta","服务："+(d.running?"运行中":"未运行")+" · 混合端口 "+d.mixedPort
+        +" · 控制器 "+(d.controller||"未配置")));
+      box.appendChild(el("p","meta","直连出口 IP："+(d.directIp||"查询失败")
+        +" · 代理出口 IP："+(d.proxyIp||"查询失败（服务/节点未通）")));
+      box.appendChild(el("p","meta","两 IP 不同说明代理分流生效；相同可能是直连规则或代理未生效。查询经 api.ipify.org。"));
+    }catch(e){ box.textContent="诊断失败："+e.message; } };
+  document.getElementById("btn-geo").onclick=async()=>{
+    try{ await api("POST","/configs/geo"); msg("GEO 数据更新已触发"); }
+    catch(e){ msg("GEO 更新失败："+e.message); } };
+  document.getElementById("btn-flush").onclick=async()=>{
+    try{ await api("POST","/cache/fakeip/flush"); await api("POST","/cache/dns/flush");
+      msg("FakeIP/DNS 缓存已清"); }catch(e){ msg("清缓存失败："+e.message); } };
+  document.getElementById("btn-dns-test").onclick=async()=>{
+    const name=document.getElementById("dns-test").value.trim();
+    const box=document.getElementById("diag-box");
+    try{ const r=await api("GET","/dns/query?name="+encodeURIComponent(name)+"&type=A");
+      box.textContent=""; box.appendChild(el("pre",null,JSON.stringify(r,null,1).slice(0,2000)));
+    }catch(e){ box.textContent="DNS 查询失败："+e.message; } };
+  document.getElementById("btn-refresh-all").onclick=()=>{ readV2State(); refreshAllProviders(); };
+  document.getElementById("btn-wh-test").onclick=async()=>{
+    readV2State();
+    try{ const d=await backend("webhook "+state.webhook.type+" "+b64(state.webhook.url)+" "+b64("Surfing 测试通知"));
+      msg("测试通知已发送 HTTP "+d.http); }catch(e){ msg("发送失败："+e.message); } };
+  const showLog=async kind=>{
+    try{ const d=await backend("logs "+kind);
+      document.getElementById("log-box").textContent=(d.lines||[]).join("\n")||"（无日志）";
+    }catch(e){ msg("日志读取失败："+e.message); } };
+  document.getElementById("btn-log-global").onclick=()=>showLog("global");
+  document.getElementById("btn-log-module").onclick=()=>showLog("module");
 }
 
 // ---- Actions ----
 async function refresh(){
   status=await backend("status"); renderStatus(); renderUsers(); renderBackups();
-  renderSubs(); renderChain(); refreshSublink();
+  renderSubs(); renderChain(); refreshSublink(); renderGroups(); renderDnsHosts();
   renderWizards(); renderRules(); fillSettingsFromStatus(); renderSettings();
 }
 async function init(){
-  updateManualHint(); renderPresetChips(); renderSubs(); renderChain(); renderSublink();
+  bindV2(); updateManualHint(); renderPresetChips(); renderSubs(); renderChain(); renderSublink();
   renderWizards(); renderRules();
   if(!window.ksu || typeof window.ksu.exec!=="function"){
     document.getElementById("nobridge").style.display="block"; return;
