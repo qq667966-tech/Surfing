@@ -27,6 +27,7 @@ done
 SURFING_BOOT=1 "${SCRIPTS_DIR}/start"
 ) &
 
+CLASH_PATH="/data/adb/box_bll/clash"
 HOSTS_PATH="/data/adb/box_bll/clash/etc"
 HOSTS_FILE="${HOSTS_PATH}/hosts"
 SYSTEM_HOSTS="/system/etc/hosts"
@@ -50,6 +51,7 @@ safe_inotifyd() {
 
 safe_inotifyd "${SCRIPTS_DIR}/box.inotify" "$SURFING_DIR"
 safe_inotifyd "${SCRIPTS_DIR}/box.inotify" "$HOSTS_PATH"
+safe_inotifyd "${SCRIPTS_DIR}/box.inotify" "$CLASH_PATH"
 
 (
 NET_DIR="/data/misc/net"

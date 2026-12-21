@@ -274,7 +274,7 @@ sync_version_from_module_prop
 
       for pid in $(pidof inotifyd); do grep -qE "box.inotify|net.inotify|ctr.inotify" "/proc/$pid/cmdline" 2>/dev/null && kill "$pid"; done
 
-      run_watch "box.inotify" "$HOSTS_PATH"; run_watch "box.inotify" "$SURFING_PATH"; run_watch "net.inotify" "$NET_PATH"; run_watch "ctr.inotify" "$CTR_PATH"
+      run_watch "box.inotify" "$HOSTS_PATH"; run_watch "box.inotify" "$SURFING_PATH"; run_watch "box.inotify" "$BOX_BLL_PATH/clash"; run_watch "net.inotify" "$NET_PATH"; run_watch "ctr.inotify" "$CTR_PATH"
 
       sleep 1
       cp -f "$MODPATH/box_bll/clash/etc/hosts" "$BOX_BLL_PATH/clash/etc/"
@@ -307,6 +307,13 @@ set_perm "$service_dir/Surfing_service.sh" 0 0 0700
 
 rm -f "$BOX_BLL_PATH/scripts/start.sh"
 chmod ugo+x "$BOX_BLL_PATH/scripts/"*
+
+# Global rules: module upgrade replaces config.yaml; re-merge panel state now
+# (no-op on fresh install without saved state).
+if [ -f "$BOX_BLL_PATH/scripts/box.webui" ]; then
+  print_lang "重新应用全局规则..." "Re-applying global rules..."
+  sh "$BOX_BLL_PATH/scripts/box.webui" apply-state >/dev/null 2>&1
+fi
 
 if [ "$TEMP_ROOT_MODE" = "true" ]; then
   case "$MODPATH" in
