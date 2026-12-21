@@ -46,6 +46,24 @@ a{color:var(--accent)} .warn{color:var(--danger)}
 .preview code{display:block;margin-top:6px;font-size:13px;word-break:break-all;color:var(--muted)}
 .switch{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .switch input{width:auto;margin:0}
+.opt-cards{display:grid;gap:8px;margin:6px 0}
+.opt-card{text-align:left;background:transparent;color:var(--text);border:1.5px solid var(--line);border-radius:12px;padding:12px;width:100%}
+.opt-card .t{font-weight:600;font-size:15px}
+.opt-card .d{color:var(--muted);font-size:13px;margin-top:2px}
+.opt-card .code{color:var(--muted);font-size:11px;margin-top:4px;font-family:monospace}
+.opt-card.sel{border-color:var(--accent);background:rgba(61,155,233,.10)}
+.opt-card.sel-direct{border-color:var(--ok);background:rgba(30,132,73,.10)}
+.opt-card.sel-proxy{border-color:var(--accent);background:rgba(61,155,233,.10)}
+.opt-card.sel-reject{border-color:var(--danger);background:rgba(192,57,43,.10)}
+.rec{display:inline-block;background:var(--accent);color:#fff;border-radius:99px;padding:0 8px;font-size:11px;margin-left:6px;vertical-align:2px}
+.step.locked{opacity:.5}
+.step.done .step-n{background:var(--ok)}
+.step-h .sum{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400;text-align:right;word-break:break-all}
+.step-h.clickable{cursor:pointer}
+details.advanced{margin:6px 0}
+details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;padding:4px 0}
+.impl-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+.next-btn{margin-top:6px}
 .seq{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:50%;background:var(--bg);border:1px solid var(--line);font-size:12px;margin-right:6px}
 </style>
 </head>
@@ -82,81 +100,110 @@ a{color:var(--accent)} .warn{color:var(--danger)}
 
 <section class="card"><h2>分流规则</h2>
   <p class="meta">规则从上到下匹配，<b>第一条命中就生效</b>，后面的不再看。下面添加的自定义规则排在内置规则前面；7890 共享用户的 IN-USER 规则排在最前面（保证每人走自己的节点分配）。</p>
+  <div class="preview"><div class="sent">全局规则：更新订阅 / 切换节点 / App 覆写配置后自动保持生效</div>
+  <p class="meta" style="margin:4px 0 0">规则独立保存在 /data/adb/box_bll/webui/，config.yaml 被外部改动时自动重新合并回去，不用再打开面板点应用。</p></div>
   <div class="seg">
     <button id="tab-link" class="sel" type="button">规则链接</button>
     <button id="tab-manual" type="button">单条规则</button>
   </div>
 
   <div id="form-link">
-    <div class="step">
-      <div class="step-h"><span class="step-n">1</span>命中什么</div>
-      <label>规则链接 URL（名单文件地址）</label>
-      <input id="r-url" autocomplete="off" placeholder="粘贴链接，如 https://.../cn_domain.mrs">
-      <label>名称（自动推断，可改；字母/数字/_/-）</label>
-      <input id="r-name" autocomplete="off" placeholder="如 myrules">
-      <div class="row">
-        <div class="grow"><label>名单类型</label>
-          <select id="r-behavior">
-            <option value="domain">域名名单</option>
-            <option value="ipcidr">IP 名单</option>
-            <option value="classical">混合规则</option>
-          </select></div>
-        <div class="grow"><label>文件格式</label>
-          <select id="r-format"><option value="mrs">mrs</option><option value="yaml">yaml</option><option value="text">text</option></select></div>
-        <div class="grow"><label>更新间隔</label>
-          <select id="r-interval">
-            <option value="3600">1 小时</option>
-            <option value="21600">6 小时</option>
-            <option value="86400" selected>24 小时</option>
-            <option value="604800">7 天</option>
-          </select></div>
+    <div class="step" id="link-step-1">
+      <div class="step-h" id="link-head-1"><span class="step-n">1</span>手动填链接<span class="sum" id="link-sum-1"></span></div>
+      <div id="link-body-1">
+        <label>规则链接 URL（名单文件地址）</label>
+        <input id="r-url" autocomplete="off" placeholder="粘贴链接，如 https://.../cn_domain.mrs">
+        <p class="meta" id="r-infer">填好链接后自动推断名称和格式，下一步再选命中规则。</p>
+        <details class="advanced" id="r-advanced">
+          <summary>高级：名称 / 格式 / 更新间隔</summary>
+          <label>名称（字母/数字/_/-）</label>
+          <input id="r-name" autocomplete="off" placeholder="如 myrules">
+          <div class="row">
+            <div class="grow"><label>文件格式</label>
+              <select id="r-format"><option value="mrs">mrs</option><option value="yaml">yaml</option><option value="text">text</option></select></div>
+            <div class="grow"><label>更新间隔</label>
+              <select id="r-interval">
+                <option value="3600">1 小时</option>
+                <option value="21600">6 小时</option>
+                <option value="86400" selected>24 小时</option>
+                <option value="604800">7 天</option>
+              </select></div>
+          </div>
+        </details>
+        <button id="btn-link-next1" class="next-btn" type="button" disabled>下一步：选择命中规则</button>
       </div>
     </div>
-    <div class="step">
-      <div class="step-h"><span class="step-n">2</span>命中后怎么办</div>
-      <input id="r-group-search" autocomplete="off" placeholder="搜索策略组…" style="display:none">
-      <div class="chips" id="r-actions"></div>
-      <label id="r-drop-wrap" style="display:none"><input type="checkbox" id="r-drop" style="width:auto"> 静默丢弃（REJECT-DROP，不回应，连接直接超时）</label>
+    <div class="step" id="link-step-2">
+      <div class="step-h" id="link-head-2"><span class="step-n">2</span>选择命中规则<span class="sum" id="link-sum-2"></span></div>
+      <div id="link-body-2" style="display:none">
+        <p class="meta">这份名单里装的是什么？按名单的实际内容选，选错会下载成功但不命中。</p>
+        <div class="opt-cards" id="r-behavior-cards"></div>
+        <p class="meta" id="r-behavior-rec"></p>
+      </div>
     </div>
-    <div class="step">
-      <div class="step-h"><span class="step-n">3</span>确认</div>
-      <div class="preview" id="link-preview"></div>
-      <div class="row">
-        <button id="btn-add-rule">添加这条规则</button>
-        <button id="btn-cancel-link" class="ghost" style="display:none">取消编辑</button>
+    <div class="step" id="link-step-3">
+      <div class="step-h" id="link-head-3"><span class="step-n">3</span>选择处理方式<span class="sum" id="link-sum-3"></span></div>
+      <div id="link-body-3" style="display:none">
+        <p class="meta">命中这份名单的访问，怎么处理？</p>
+        <div class="opt-cards" id="r-action-cards"></div>
+      </div>
+    </div>
+    <div class="step" id="link-step-4">
+      <div class="step-h" id="link-head-4"><span class="step-n">4</span>用策略组实现<span class="sum" id="link-sum-4"></span></div>
+      <div id="link-body-4" style="display:none">
+        <div id="r-impl"></div>
+        <div class="preview" id="link-preview"></div>
+        <div class="row">
+          <button id="btn-add-rule" type="button">添加这条规则</button>
+          <button id="btn-cancel-link" class="ghost" type="button" style="display:none">取消编辑</button>
+        </div>
       </div>
     </div>
   </div>
 
   <div id="form-manual" style="display:none">
-    <div class="step">
-      <div class="step-h"><span class="step-n">1</span>命中什么</div>
-      <label>规则类型</label>
-      <select id="m-type">
-        <option value="DOMAIN-SUFFIX">域名后缀 DOMAIN-SUFFIX（该域名及全部子域名）</option>
-        <option value="DOMAIN">完整域名 DOMAIN（只匹配这一个）</option>
-        <option value="DOMAIN-KEYWORD">域名关键词 DOMAIN-KEYWORD（包含即命中）</option>
-        <option value="IP-CIDR">IP 段 IP-CIDR</option>
-        <option value="GEOIP">国家/地区 GEOIP</option>
-        <option value="DST-PORT">目标端口 DST-PORT</option>
-        <option value="SRC-IP-CIDR">来源设备 IP SRC-IP-CIDR</option>
-      </select>
-      <label>规则内容</label>
-      <input id="m-value" autocomplete="off" placeholder="example.com">
-      <p class="meta" id="m-hint"></p>
+    <div class="step" id="manual-step-1">
+      <div class="step-h" id="manual-head-1"><span class="step-n">1</span>选类型、填内容<span class="sum" id="manual-sum-1"></span></div>
+      <div id="manual-body-1">
+        <label>规则类型</label>
+        <select id="m-type">
+          <option value="DOMAIN-SUFFIX">域名后缀 DOMAIN-SUFFIX（该域名及全部子域名）</option>
+          <option value="DOMAIN">完整域名 DOMAIN（只匹配这一个）</option>
+          <option value="DOMAIN-KEYWORD">域名关键词 DOMAIN-KEYWORD（包含即命中）</option>
+          <option value="IP-CIDR">IP 段 IP-CIDR</option>
+          <option value="GEOIP">国家/地区 GEOIP</option>
+          <option value="DST-PORT">目标端口 DST-PORT</option>
+          <option value="SRC-IP-CIDR">来源设备 IP SRC-IP-CIDR</option>
+        </select>
+        <label>规则内容</label>
+        <input id="m-value" autocomplete="off" placeholder="example.com">
+        <p class="meta" id="m-hint"></p>
+        <button id="btn-manual-next1" class="next-btn" type="button" disabled>下一步：确认命中方式</button>
+      </div>
     </div>
-    <div class="step">
-      <div class="step-h"><span class="step-n">2</span>命中后怎么办</div>
-      <input id="m-group-search" autocomplete="off" placeholder="搜索策略组…" style="display:none">
-      <div class="chips" id="m-actions"></div>
-      <label id="m-drop-wrap" style="display:none"><input type="checkbox" id="m-drop" style="width:auto"> 静默丢弃（REJECT-DROP，不回应，连接直接超时）</label>
+    <div class="step" id="manual-step-2">
+      <div class="step-h" id="manual-head-2"><span class="step-n">2</span>命中方式<span class="sum" id="manual-sum-2"></span></div>
+      <div id="manual-body-2" style="display:none">
+        <div id="manual-hit-desc"></div>
+        <button id="btn-manual-next2" class="next-btn" type="button">确认，下一步：选择处理方式</button>
+      </div>
     </div>
-    <div class="step">
-      <div class="step-h"><span class="step-n">3</span>确认</div>
-      <div class="preview" id="manual-preview"></div>
-      <div class="row">
-        <button id="btn-add-manual">添加这条规则</button>
-        <button id="btn-cancel-manual" class="ghost" style="display:none">取消编辑</button>
+    <div class="step" id="manual-step-3">
+      <div class="step-h" id="manual-head-3"><span class="step-n">3</span>选择处理方式<span class="sum" id="manual-sum-3"></span></div>
+      <div id="manual-body-3" style="display:none">
+        <p class="meta">命中这条规则的访问，怎么处理？</p>
+        <div class="opt-cards" id="m-action-cards"></div>
+      </div>
+    </div>
+    <div class="step" id="manual-step-4">
+      <div class="step-h" id="manual-head-4"><span class="step-n">4</span>用策略组实现<span class="sum" id="manual-sum-4"></span></div>
+      <div id="manual-body-4" style="display:none">
+        <div id="m-impl"></div>
+        <div class="preview" id="manual-preview"></div>
+        <div class="row">
+          <button id="btn-add-manual" type="button">添加这条规则</button>
+          <button id="btn-cancel-manual" class="ghost" type="button" style="display:none">取消编辑</button>
+        </div>
       </div>
     </div>
   </div>
@@ -171,6 +218,51 @@ a{color:var(--accent)} .warn{color:var(--danger)}
     <button id="btn-test" class="ghost">测试</button>
   </div>
   <div id="test-result" style="margin-top:8px"></div>
+</section>
+
+<section class="card"><h2>设置</h2>
+  <p class="meta">常用内核设置，和全局规则同一套机制：独立保存、统一点「应用全部改动」生效，更新订阅/App 覆写配置后自动恢复，不用改 YAML。改完需重启服务。</p>
+  <div class="row">
+    <div class="grow"><label>运行模式 mode</label>
+      <select id="s-mode">
+        <option value="rule">规则（按分流规则走）</option>
+        <option value="global">全局（全部走代理）</option>
+        <option value="direct">直连（全部不走代理）</option>
+      </select></div>
+    <div class="grow"><label>日志级别 log-level</label>
+      <select id="s-log-level">
+        <option value="silent">silent（不记日志）</option>
+        <option value="error">error</option>
+        <option value="warning">warning</option>
+        <option value="info">info</option>
+        <option value="debug">debug（排障用）</option>
+      </select></div>
+  </div>
+  <div class="row">
+    <div class="grow"><label>混合端口 mixed-port（共享入口）</label>
+      <input id="s-mixed-port" type="number" min="1024" max="65535" autocomplete="off"></div>
+    <div class="grow"><label>DNS 模式 enhanced-mode</label>
+      <select id="s-dns-mode">
+        <option value="fake-ip">fake-ip（推荐，分流更准）</option>
+        <option value="redir-host">redir-host（真实 IP，兼容内网应用）</option>
+      </select></div>
+  </div>
+  <p class="meta">改混合端口后，7890 共享入口随之变化，上面用户连接信息会自动显示新端口，记得通知使用的人。DNS 切 redir-host 后部分域名规则靠 IP 匹配，命中率可能下降；切回 fake-ip 需重启并清 DNS 缓存才完全恢复。</p>
+  <label style="display:block"><input type="checkbox" id="s-ipv6" style="width:auto"> IPv6（关掉可避免无 v6 出口时连接超时）</label>
+  <label style="display:block"><input type="checkbox" id="s-tcp-concurrent" style="width:auto"> TCP 并发 tcp-concurrent（多 IP 同时拨号取最快）</label>
+  <label style="display:block"><input type="checkbox" id="s-unified-delay" style="width:auto"> 统一延迟 unified-delay（测速口径统一，数值更可比）</label>
+  <label style="display:block"><input type="checkbox" id="s-sniffer" style="width:auto"> 域名嗅探 sniffer（从 TLS/HTTP 提取域名提升分流命中）</label>
+  <label style="display:block;margin-top:8px"><input type="checkbox" id="s-tun-enable" style="width:auto"> TUN 虚拟网卡（接管全部流量，改动必须重启服务；与模块 TPROXY 透明代理二选一，勿同时乱开）</label>
+  <label>TUN 协议栈 stack</label>
+  <select id="s-tun-stack">
+    <option value="gvisor">gvisor（用户态，兼容性好，当前默认）</option>
+    <option value="system">system（内核栈，性能好）</option>
+    <option value="mixed">mixed（TCP system + UDP gvisor）</option>
+  </select>
+  <div class="row">
+    <button id="btn-settings-defaults" class="ghost small" type="button">恢复默认设置</button>
+    <span class="meta" id="settings-current"></span>
+  </div>
 </section>
 
 <section class="card"><h2>安全</h2>
@@ -189,7 +281,7 @@ a{color:var(--accent)} .warn{color:var(--danger)}
     <button id="btn-apply">应用全部改动</button>
     <button id="btn-backup" class="ghost">立即备份配置</button>
   </div>
-  <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。</p>
+  <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。应用后成为全局规则：订阅更新、App 覆写或模块升级替换 config.yaml 时自动重新合并，服务重启前也会先重应用。</p>
   <div id="backups"></div>
 </section>
 <div id="msg"></div>
@@ -197,10 +289,11 @@ a{color:var(--accent)} .warn{color:var(--danger)}
 <script>
 "use strict";
 const BACKEND = "/data/adb/box_bll/scripts/box.webui";
-let status = {}, state = {users:[], rules:[], secret:"", allowLan:true};
+let status = {}, state = {users:[], rules:[], secret:"", allowLan:true, settings:null};
+let settingsFilled = false;
 let editIndex = -1;
-let linkAction = {action:"proxy", group:"", rejectDrop:false};
-let manualAction = {action:"proxy", group:"", rejectDrop:false};
+let linkWiz = {step:1, behavior:"", action:"", group:"", rejectDrop:false, search:""};
+let manualWiz = {step:1, action:"", group:"", rejectDrop:false, search:""};
 let nameAuto = true;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -251,12 +344,13 @@ function migrateRule(r){
   return out;
 }
 function migrateState(s){
-  const out={users:[],rules:[],secret:"",allowLan:true};
+  const out={users:[],rules:[],secret:"",allowLan:true,settings:null};
   if(s&&typeof s==="object"){
     if(Array.isArray(s.users)) out.users=s.users;
     if(Array.isArray(s.rules)) out.rules=s.rules.map(migrateRule);
     if(typeof s.secret==="string") out.secret=s.secret;
     if(s.allowLan!==undefined) out.allowLan=s.allowLan;
+    if(s.settings&&typeof s.settings==="object") out.settings=normalizeSettings(s.settings);
   }
   return out;
 }
@@ -384,6 +478,74 @@ function inferFromUrl(url){
   }catch(e){}
   return out;
 }
+
+// ---- Four-step wizard state machine (pure) ----
+// Link: 1 fill URL -> 2 hit type (behavior) -> 3 direct/proxy/reject -> 4 policy group impl
+// Manual: 1 type+value -> 2 hit explanation -> 3 action -> 4 policy group impl
+function validRuleUrl(url){ return /^https?:\/\/[^\s"']+$/.test(String(url||"").trim()); }
+function recommendBehavior(url,format){
+  const u=String(url||"").toLowerCase();
+  if(/geoip|ipcidr|ip-cidr|ip_cidr|cidr|[/_-]ip([/_.\-]|$)/.test(u))
+    return {behavior:"ipcidr",reason:"链接里带 ip/cidr 字样，像是 IP 段名单"};
+  if(/geosite|domain|[/_-]site([/_.\-]|$)/.test(u))
+    return {behavior:"domain",reason:"链接里带 domain/geosite 字样，像是域名名单"};
+  if(/classical|combined|full-rules|rule-set|ruleset/.test(u))
+    return {behavior:"classical",reason:"链接像完整规则集（混合命中）"};
+  const fmt=format||inferFromUrl(url).format;
+  if(fmt==="mrs")
+    return {behavior:"domain",reason:".mrs 二进制名单常见为域名名单，也可能是 IP 名单，请按名单实际内容确认"};
+  if(fmt==="yaml"||fmt==="text")
+    return {behavior:"classical",reason:"yaml/text 名单常见为混合完整规则，请按名单实际内容确认"};
+  return {behavior:"domain",reason:"无法从链接判断，先推荐域名名单，请按名单实际内容确认"};
+}
+function actionStepValid(w,step){
+  if(step===3) return ["direct","proxy","reject"].includes(w.action);
+  if(step===4){
+    if(w.action==="direct"||w.action==="reject") return true;
+    if(w.action==="proxy") return !!w.group && !String(w.group).includes(",");
+    return false;
+  }
+  return false;
+}
+function linkStepValid(w,step){
+  if(step===1) return validRuleUrl(w.url) && /^[A-Za-z0-9_-]{1,48}$/.test(w.name||"");
+  if(step===2) return ["domain","ipcidr","classical"].includes(w.behavior);
+  return actionStepValid(w,step);
+}
+function manualStepValid(w,step){
+  if(step===1) return !!MANUAL_TYPES[w.type] && !cleanManualValue(w.type,w.value).error;
+  if(step===2) return !!MANUAL_TYPES[w.type];
+  return actionStepValid(w,step);
+}
+function wizardCanEnter(stepValid,w,step){
+  for(let s=1;s<step;s++) if(!stepValid(w,s)) return false;
+  return true;
+}
+function linkCanEnter(w,step){ return wizardCanEnter(linkStepValid,w,step); }
+function manualCanEnter(w,step){ return wizardCanEnter(manualStepValid,w,step); }
+function linkCanAdd(w){ return [1,2,3,4].every(s=>linkStepValid(w,s)); }
+function manualCanAdd(w){ return [1,2,3,4].every(s=>manualStepValid(w,s)); }
+const BEHAVIOR_NOUN={domain:"域名",ipcidr:"IP",classical:"混合规则"};
+function actionPhrase(r){
+  if(r.action==="direct") return "直连（DIRECT）";
+  if(r.action==="reject") return "拒绝（"+(r.rejectDrop?"REJECT-DROP":"REJECT")+"）";
+  if(r.action==="proxy"){
+    if(!r.group) return "代理（还没选策略组）";
+    return "代理（"+r.group+(String(r.group).endsWith("组")?"":"组")+"）";
+  }
+  return "还没选处理方式";
+}
+function previewSentence(r){
+  let subject;
+  if(r.kind==="link")
+    subject="命中名单「"+(r.name||"未命名")+"」的"+(BEHAVIOR_NOUN[r.behavior]||"规则");
+  else{
+    const c=cleanManualValue(r.type,r.value);
+    const t=MANUAL_TYPES[c.type||r.type];
+    subject="命中"+(t?t.label:r.type)+" "+(c.value||r.value||"");
+  }
+  return "当访问"+subject+"时 → "+actionPhrase(r);
+}
 const q=s=>JSON.stringify(String(s));
 function buildFragments(state,status){
   const users=state.users.filter(u=>u.enabled);
@@ -431,8 +593,46 @@ function buildFragments(state,status){
     lines.push("  - "+q(ruleLine(r)));
   });
   if(lines.length) ruleLines="  # >>> SurfingWebUI:rules\n"+lines.join("\n")+"\n  # <<< SurfingWebUI:rules\n";
-  const settings="secret="+state.secret+"\nallow_lan="+(state.allowLan?"true":"false")+"\n";
+  const settings=settingsLines(state);
   return {auth,groups,providers,ruleLines,settings};
+}
+
+// ---- Kernel settings (global, same override mechanism as rules) ----
+const DEFAULT_SETTINGS={mode:"rule",logLevel:"silent",ipv6:true,tcpConcurrent:true,
+  unifiedDelay:true,sniffer:true,tunEnable:false,tunStack:"gvisor",
+  dnsMode:"fake-ip",mixedPort:7890};
+function normalizeSettings(s){
+  const out=Object.assign({},DEFAULT_SETTINGS);
+  if(s&&typeof s==="object"){
+    for(const k of Object.keys(DEFAULT_SETTINGS))
+      if(s[k]!==undefined&&s[k]!==null&&s[k]!=="") out[k]=s[k];
+  }
+  out.mixedPort=Number(out.mixedPort);
+  for(const k of ["ipv6","tcpConcurrent","unifiedDelay","sniffer","tunEnable"])
+    out[k]=(out[k]===true||out[k]==="true");
+  out.mode=String(out.mode).toLowerCase();
+  return out;
+}
+function validateSettings(s){
+  const v=normalizeSettings(s);
+  if(!["rule","global","direct"].includes(v.mode)) return "运行模式不合法";
+  if(!["silent","error","warning","info","debug"].includes(v.logLevel)) return "日志级别不合法";
+  if(!["system","gvisor","mixed"].includes(v.tunStack)) return "TUN 协议栈不合法";
+  if(!["fake-ip","redir-host"].includes(v.dnsMode)) return "DNS 模式不合法";
+  if(!Number.isInteger(v.mixedPort)||v.mixedPort<1024||v.mixedPort>65535)
+    return "混合端口应在 1024-65535 之间";
+  if([1536,7891,9090,1053].includes(v.mixedPort))
+    return "混合端口与模块已有端口冲突（1536/7891/9090/1053）";
+  return "";
+}
+function settingsLines(state){
+  const s=normalizeSettings(state.settings);
+  const b=x=>x?"true":"false";
+  return "secret="+state.secret+"\nallow_lan="+(state.allowLan?"true":"false")+"\n"
+    +"mode="+s.mode+"\nlog_level="+s.logLevel+"\nipv6="+b(s.ipv6)+"\n"
+    +"tcp_concurrent="+b(s.tcpConcurrent)+"\nunified_delay="+b(s.unifiedDelay)+"\n"
+    +"sniffer="+b(s.sniffer)+"\ntun_enable="+b(s.tunEnable)+"\ntun_stack="+s.tunStack+"\n"
+    +"dns_mode="+s.dnsMode+"\nmixed_port="+s.mixedPort+"\n";
 }
 // === RULE LOGIC END ===
 
@@ -475,7 +675,12 @@ function renderStatus(){
   const rows=[["服务",s.running?"运行中":"未运行/未知"],["代理方式",s.proxyMethod||"未知"],
     ["代理模式",s.proxyMode||"未知"],["mixed 端口",s.mixedPort||"未知"],
     ["控制器",s.controller||"未知"],["allow-lan",s.allowLan||"未知"],
-    ["secret",s.secretSet?"已设置":"未设置"],["模块版本",s.moduleVersion||"未知"],
+    ["secret",s.secretSet?"已设置":"未设置"],
+    ["运行模式",(s.config&&s.config.mode)||"未知"],
+    ["TUN",(s.config&&(s.config.tunEnable==="true"?"开（"+(s.config.tunStack||"")+"）":"关"))||"未知"],
+    ["DNS 模式",(s.config&&s.config.dnsMode)||"未知"],
+    ["全局规则",s.globalRules?(s.globalRules.markers?"已应用（自动保持）":(s.globalRules.state?"待重新应用":"未设置")):"未知"],
+    ["模块版本",s.moduleVersion||"未知"],
     ["内核版本",s.kernelVersion||"未知"],["局域网 IP",s.lanIp||"未探测到"]];
   for(const [k,v] of rows){ box.appendChild(el("b",null,k)); box.appendChild(el("span",null,v)); }
 }
@@ -499,84 +704,204 @@ function renderUsers(){
   });
 }
 
-// ---- Action chips: DIRECT / REJECT / existing groups ----
-function renderActionChips(prefix,sel,searchText){
-  const box=document.getElementById(prefix+"-actions"); box.textContent="";
-  const groups=(status.groups||[]).filter(g=>g && !g.includes(","));
-  const search=document.getElementById(prefix+"-group-search");
-  search.style.display=groups.length>8?"block":"none";
-  const kw=(searchText||"").trim().toLowerCase();
-  const mk=(label,sub,cls,onclick)=>{
-    const b=el("button","chip "+cls,label); b.type="button";
-    if(sub) b.appendChild(el("small",null,sub));
-    b.onclick=onclick; return b;
-  };
-  box.appendChild(mk("直连","DIRECT",sel.action==="direct"?"sel-direct":"",
-    ()=>{sel.action="direct"; sel.group=""; syncActionUI();}));
-  box.appendChild(mk("拒绝","REJECT",sel.action==="reject"?"sel-reject":"",
-    ()=>{sel.action="reject"; sel.group=""; syncActionUI();}));
-  const shown=groups.filter(g=>!kw||g.toLowerCase().includes(kw));
-  if(!groups.length)
-    box.appendChild(el("span","meta","（未探测到策略组，刷新状态后再选；也可先选直连/拒绝）"));
-  shown.forEach(g=>{
-    box.appendChild(mk(g,"策略组",(sel.action==="proxy"&&sel.group===g)?"sel-proxy":"",
-      ()=>{sel.action="proxy"; sel.group=g; syncActionUI();}));
+// ---- Four-step wizard UI ----
+// Link: 1 手动填链接 -> 2 选择命中规则 -> 3 直连/代理/拒绝 -> 4 用策略组实现
+// Manual: 1 选类型填内容 -> 2 命中方式 -> 3 直连/代理/拒绝 -> 4 用策略组实现
+const BEHAVIOR_CARDS=[
+  {value:"domain",title:"按域名命中",desc:"名单里是域名，如 example.com。访问这些域名时命中。",code:"behavior: domain"},
+  {value:"ipcidr",title:"按 IP 命中",desc:"名单里是 IP 段，如 1.2.3.0/24。访问这些 IP 时命中。",code:"behavior: ipcidr"},
+  {value:"classical",title:"混合命中",desc:"名单里是完整规则，域名、IP、端口等混在一起，逐条按原规则命中。",code:"behavior: classical"}
+];
+const ACTION_CARDS=[
+  {value:"direct",title:"直连",desc:"不走代理，直接连接。",code:"DIRECT"},
+  {value:"proxy",title:"代理",desc:"走代理，下一步选已有策略组实现。",code:"策略组"},
+  {value:"reject",title:"拒绝",desc:"拦截连接，不让它连出去。",code:"REJECT"}
+];
+function optCard(title,desc,code,selCls,rec,onClick){
+  const b=el("button","opt-card"+(selCls?" "+selCls:"")); b.type="button";
+  const t=el("div","t",title);
+  if(rec) t.appendChild(el("span","rec","推荐"));
+  b.appendChild(t);
+  b.appendChild(el("div","d",desc));
+  if(code) b.appendChild(el("div","code",code));
+  b.onclick=onClick;
+  return b;
+}
+function renderActionCards(containerId,wiz,rerender){
+  const box=document.getElementById(containerId); box.textContent="";
+  ACTION_CARDS.forEach(c=>{
+    box.appendChild(optCard(c.title,c.desc,c.code,
+      wiz.action===c.value?"sel-"+c.value:"",false,
+      ()=>{ wiz.action=c.value; if(c.value!=="proxy") wiz.group=""; wiz.step=4; rerender(); }));
   });
-  if(groups.length && !shown.length)
-    box.appendChild(el("span","meta","没有匹配的策略组"));
-  document.getElementById(prefix+"-drop-wrap").style.display=sel.action==="reject"?"block":"none";
-  document.getElementById(prefix+"-drop").checked=!!sel.rejectDrop;
 }
-function syncActionUI(){
-  renderActionChips("r",linkAction,document.getElementById("r-group-search").value);
-  renderActionChips("m",manualAction,document.getElementById("m-group-search").value);
-  updateLinkPreview(); updateManualPreview();
+function renderGroupChips(prefix,wiz,rerender){
+  const box=document.getElementById(prefix+"-group-chips"); if(!box) return;
+  box.textContent="";
+  const groups=(status.groups||[]).filter(g=>g && !g.includes(","));
+  const kw=(wiz.search||"").trim().toLowerCase();
+  if(!groups.length){
+    box.appendChild(el("span","meta","未探测到已有策略组，请刷新状态后再选。"));
+    return;
+  }
+  const shown=groups.filter(g=>!kw||g.toLowerCase().includes(kw));
+  shown.forEach(g=>{
+    const b=el("button","chip"+((wiz.action==="proxy"&&wiz.group===g)?" sel-proxy":""),g);
+    b.type="button";
+    b.appendChild(el("small",null,"策略组"));
+    b.onclick=()=>{ wiz.group=g; rerender(); };
+    box.appendChild(b);
+  });
+  if(!shown.length) box.appendChild(el("span","meta","没有匹配的策略组"));
 }
-function defaultGroup(){
-  const groups=(status.groups||[]).filter(g=>g&&!g.includes(","));
-  return groups[0]||"";
+function renderImpl(prefix,wiz,rerender){
+  const box=document.getElementById(prefix+"-impl"); box.textContent="";
+  if(wiz.action==="direct"){
+    const d=el("div","impl-card");
+    d.appendChild(el("div","t","指向内置策略 DIRECT"));
+    d.appendChild(el("p","meta","直连不需要策略组，命中后直接连接，不经过任何节点。"));
+    box.appendChild(d);
+  }else if(wiz.action==="reject"){
+    box.appendChild(el("p","meta","拒绝方式二选一："));
+    const cards=el("div","opt-cards");
+    cards.appendChild(optCard("立即拒绝","马上回绝连接，App 会立刻知道连不上。","REJECT",
+      !wiz.rejectDrop?"sel-reject":"",false,()=>{wiz.rejectDrop=false; rerender();}));
+    cards.appendChild(optCard("静默丢弃","不回应，连接直接超时。适合广告/追踪类名单，避免反复重试。","REJECT-DROP",
+      wiz.rejectDrop?"sel-reject":"",false,()=>{wiz.rejectDrop=true; rerender();}));
+    box.appendChild(cards);
+  }else if(wiz.action==="proxy"){
+    box.appendChild(el("p","meta","用已有策略组实现代理，点哪个组，命中后就走哪个组当前选的节点："));
+    const groups=(status.groups||[]).filter(g=>g && !g.includes(","));
+    if(groups.length>8){
+      const search=document.createElement("input");
+      search.autocomplete="off"; search.placeholder="搜索策略组…"; search.value=wiz.search||"";
+      search.addEventListener("input",e=>{ wiz.search=e.target.value; renderGroupChips(prefix,wiz,rerender); });
+      box.appendChild(search);
+    }
+    const chips=el("div","chips"); chips.id=prefix+"-group-chips";
+    box.appendChild(chips);
+    renderGroupChips(prefix,wiz,rerender);
+  }else{
+    box.appendChild(el("p","meta","先在第 3 步选择直连、代理或拒绝。"));
+  }
 }
-function ensureDefaultActions(){
-  if(linkAction.action==="proxy"&&!linkAction.group) linkAction.group=defaultGroup();
-  if(manualAction.action==="proxy"&&!manualAction.group) manualAction.group=defaultGroup();
+function renderStepShell(kind,wiz,canEnter,summaries){
+  for(let i=1;i<=4;i++){
+    const stepEl=document.getElementById(kind+"-step-"+i);
+    const head=document.getElementById(kind+"-head-"+i);
+    const body=document.getElementById(kind+"-body-"+i);
+    const sum=document.getElementById(kind+"-sum-"+i);
+    const enter=canEnter(i);
+    body.style.display=wiz.step===i?"block":"none";
+    stepEl.className="step"+(enter?"":" locked")+((wiz.step>i||summaries[i])&&enter&&wiz.step!==i?" done":"");
+    head.className="step-h"+(enter&&wiz.step!==i?" clickable":"");
+    sum.textContent=wiz.step===i?"":(summaries[i]||(enter?"":"待完成上一步"));
+    head.onclick=enter?()=>{ wiz.step=i; (kind==="link"?renderLinkWizard:renderManualWizard)(); }:null;
+  }
 }
-
-// ---- Rule forms ----
-function currentLinkRule(){
-  return migrateRule({kind:"link",
+function linkWizardData(){
+  return {url:document.getElementById("r-url").value.trim(),
     name:document.getElementById("r-name").value.trim(),
-    url:document.getElementById("r-url").value.trim(),
-    behavior:document.getElementById("r-behavior").value,
+    behavior:linkWiz.behavior,action:linkWiz.action,group:linkWiz.group,
+    rejectDrop:linkWiz.rejectDrop};
+}
+function manualWizardData(){
+  return {type:document.getElementById("m-type").value,
+    value:document.getElementById("m-value").value,
+    action:manualWiz.action,group:manualWiz.group,rejectDrop:manualWiz.rejectDrop};
+}
+function currentLinkRule(){
+  const w=linkWizardData();
+  return migrateRule({kind:"link",name:w.name,url:w.url,behavior:w.behavior||"domain",
     format:document.getElementById("r-format").value,
     interval:Number(document.getElementById("r-interval").value)||86400,
-    action:linkAction.action, group:linkAction.group,
-    rejectDrop:document.getElementById("r-drop").checked, enabled:true});
+    action:w.action,group:w.group,rejectDrop:w.rejectDrop,enabled:true});
 }
 function currentManualRule(){
-  const type=document.getElementById("m-type").value;
-  const c=cleanManualValue(type,document.getElementById("m-value").value);
-  return {rule:migrateRule({kind:"manual",type,value:c.value||document.getElementById("m-value").value.trim(),
-    action:manualAction.action,group:manualAction.group,
-    rejectDrop:document.getElementById("m-drop").checked,enabled:true}),clean:c};
+  const w=manualWizardData();
+  const c=cleanManualValue(w.type,w.value);
+  return {rule:migrateRule({kind:"manual",type:w.type,value:c.value||w.value.trim(),
+    action:w.action,group:w.group,rejectDrop:w.rejectDrop,enabled:true}),clean:c};
 }
 function previewInto(id,sentence,line){
   const box=document.getElementById(id); box.textContent="";
   box.appendChild(el("div","sent",sentence));
-  box.appendChild(el("code",null,line));
+  if(line) box.appendChild(el("code",null,line));
 }
-function updateLinkPreview(){
+function renderLinkWizard(){
+  const w=linkWizardData();
+  const rec=recommendBehavior(w.url,document.getElementById("r-format").value);
+  const infer=document.getElementById("r-infer");
+  if(w.url){
+    infer.textContent="名称「"+(w.name||"未推断")+"」· 格式 "+document.getElementById("r-format").value
+      +(linkStepValid(w,1)?"":"（链接或名称不合法，检查高级项）");
+  }else infer.textContent="填好链接后自动推断名称和格式，下一步再选命中规则。";
+  document.getElementById("btn-link-next1").disabled=!linkStepValid(w,1);
+  const cards=document.getElementById("r-behavior-cards"); cards.textContent="";
+  BEHAVIOR_CARDS.forEach(c=>{
+    cards.appendChild(optCard(c.title,c.desc,c.code,
+      linkWiz.behavior===c.value?"sel":"",rec.behavior===c.value&&!!w.url,
+      ()=>{ linkWiz.behavior=c.value; linkWiz.step=3; renderLinkWizard(); }));
+  });
+  document.getElementById("r-behavior-rec").textContent=w.url?("推荐依据："+rec.reason+"。最终以你点选为准。"):"";
+  renderActionCards("r-action-cards",linkWiz,renderLinkWizard);
+  renderImpl("r",linkWiz,renderLinkWizard);
+  const behaviorCard=BEHAVIOR_CARDS.find(c=>c.value===linkWiz.behavior);
+  const actionCard=ACTION_CARDS.find(c=>c.value===linkWiz.action);
+  renderStepShell("link",linkWiz,s=>linkCanEnter(w,s),{
+    1:w.name?("名单「"+w.name+"」"):"",
+    2:behaviorCard?behaviorCard.title:"",
+    3:actionCard?actionCard.title:"",
+    4:linkWiz.action?actionPhrase(currentLinkRule()):""
+  });
   const r=currentLinkRule();
-  const what=r.name?("命中名单「"+r.name+"」"):("命中这个名单");
-  previewInto("link-preview","当访问"+what+"时 → "+actionLabel(r),ruleLine(r));
+  previewInto("link-preview",previewSentence(r),ruleLine(r));
+  document.getElementById("btn-add-rule").disabled=!linkCanAdd(w);
 }
-function updateManualPreview(){
+function renderManualWizard(){
+  const w=manualWizardData();
+  const c=cleanManualValue(w.type,w.value);
+  const t=MANUAL_TYPES[w.type];
+  document.getElementById("btn-manual-next1").disabled=!manualStepValid(w,1);
+  const desc=document.getElementById("manual-hit-desc"); desc.textContent="";
+  const d=el("div","impl-card");
+  d.appendChild(el("div","t",(t?t.label:w.type)+" "+(c.value||w.value.trim()||"")));
+  d.appendChild(el("p","meta",t?t.hint:""));
+  desc.appendChild(d);
+  renderActionCards("m-action-cards",manualWiz,renderManualWizard);
+  renderImpl("m",manualWiz,renderManualWizard);
+  const actionCard=ACTION_CARDS.find(x=>x.value===manualWiz.action);
+  renderStepShell("manual",manualWiz,s=>manualCanEnter(w,s),{
+    1:c.value?((t?t.label:w.type)+" "+c.value):"",
+    2:t?t.label:"",
+    3:actionCard?actionCard.title:"",
+    4:manualWiz.action?actionPhrase(currentManualRule().rule):""
+  });
   const {rule,clean}=currentManualRule();
-  const t=MANUAL_TYPES[rule.type];
-  const what=clean.value?((t?t.label:rule.type)+" "+clean.value):"填好规则内容";
   previewInto("manual-preview",
-    clean.error?("⚠ "+clean.error):("当访问命中 "+what+" 时 → "+actionLabel(rule)),
+    clean.error?("⚠ "+clean.error):previewSentence(rule),
     clean.error?"":ruleLine(rule));
+  document.getElementById("btn-add-manual").disabled=!manualCanAdd(w);
 }
+function renderWizards(){ renderLinkWizard(); renderManualWizard(); }
+function resetLinkWizard(){
+  linkWiz={step:1,behavior:"",action:"",group:"",rejectDrop:false,search:""};
+  document.getElementById("r-url").value="";
+  document.getElementById("r-name").value="";
+  document.getElementById("r-advanced").open=false;
+  nameAuto=true;
+  document.getElementById("btn-add-rule").textContent="添加这条规则";
+  document.getElementById("btn-cancel-link").style.display="none";
+  renderLinkWizard();
+}
+function resetManualWizard(){
+  manualWiz={step:1,action:"",group:"",rejectDrop:false,search:""};
+  document.getElementById("m-value").value="";
+  document.getElementById("btn-add-manual").textContent="添加这条规则";
+  document.getElementById("btn-cancel-manual").style.display="none";
+  renderManualWizard();
+}
+
 function setTab(which){
   document.getElementById("tab-link").className=which==="link"?"sel":"";
   document.getElementById("tab-manual").className=which==="manual"?"sel":"";
@@ -592,7 +917,7 @@ function cancelEdit(){
 }
 function renderRules(){
   const box=document.getElementById("rules"); box.textContent="";
-  if(!state.rules.length) box.appendChild(el("p","meta","还没有自定义规则。用上面三步添加第一条。"));
+  if(!state.rules.length) box.appendChild(el("p","meta","还没有自定义规则。用上面四步添加第一条。"));
   state.rules.forEach((raw,i)=>{
     const r=migrateRule(raw); state.rules[i]=r;
     const d=el("div","item"+(r.enabled?"":" off"));
@@ -628,22 +953,21 @@ function startEdit(i){
     setTab("link"); nameAuto=false;
     document.getElementById("r-url").value=r.url||"";
     document.getElementById("r-name").value=r.name||"";
-    document.getElementById("r-behavior").value=r.behavior||"domain";
     document.getElementById("r-format").value=r.format||"mrs";
     document.getElementById("r-interval").value=String(r.interval||86400);
-    linkAction={action:r.action,group:r.group||"",rejectDrop:!!r.rejectDrop};
+    linkWiz={step:4,behavior:r.behavior||"domain",action:r.action,group:r.group||"",rejectDrop:!!r.rejectDrop,search:""};
     document.getElementById("btn-add-rule").textContent="保存修改";
     document.getElementById("btn-cancel-link").style.display="inline-block";
   }else{
     setTab("manual");
     document.getElementById("m-type").value=r.type;
     document.getElementById("m-value").value=r.value||"";
-    manualAction={action:r.action,group:r.group||"",rejectDrop:!!r.rejectDrop};
+    manualWiz={step:4,action:r.action,group:r.group||"",rejectDrop:!!r.rejectDrop,search:""};
     document.getElementById("btn-add-manual").textContent="保存修改";
     document.getElementById("btn-cancel-manual").style.display="inline-block";
     updateManualHint();
   }
-  syncActionUI();
+  renderWizards();
   document.getElementById(r.kind==="link"?"form-link":"form-manual").scrollIntoView({behavior:"smooth"});
 }
 function updateManualHint(){
@@ -652,7 +976,8 @@ function updateManualHint(){
   document.getElementById("m-hint").textContent=t?t.hint:"";
 }
 function validateAction(sel){
-  if(sel.action==="proxy" && !sel.group) return "第 2 步还没选策略组：点一个策略组，或改选直连/拒绝";
+  if(!sel.action) return "第 3 步：先选择直连、代理或拒绝";
+  if(sel.action==="proxy" && !sel.group) return "第 4 步：代理还没选策略组，点一个已有策略组";
   return "";
 }
 function saveRule(rule){
@@ -710,6 +1035,52 @@ async function renderBackups(){
   }catch(e){ box.appendChild(el("p","meta","备份列表读取失败："+e.message)); }
 }
 
+function renderSettings(){
+  const s=normalizeSettings(state.settings);
+  document.getElementById("s-mode").value=s.mode;
+  document.getElementById("s-log-level").value=s.logLevel;
+  document.getElementById("s-mixed-port").value=s.mixedPort;
+  document.getElementById("s-dns-mode").value=s.dnsMode;
+  document.getElementById("s-ipv6").checked=s.ipv6;
+  document.getElementById("s-tcp-concurrent").checked=s.tcpConcurrent;
+  document.getElementById("s-unified-delay").checked=s.unifiedDelay;
+  document.getElementById("s-sniffer").checked=s.sniffer;
+  document.getElementById("s-tun-enable").checked=s.tunEnable;
+  document.getElementById("s-tun-stack").value=s.tunStack;
+  const c=status.config||{};
+  document.getElementById("settings-current").textContent=
+    "当前配置：mode="+(c.mode||"?")+" · 端口 "+(status.mixedPort||"?")
+    +" · DNS "+(c.dnsMode||"?")+" · TUN "+(c.tunEnable==="true"?"开":"关");
+}
+function readSettings(){
+  return normalizeSettings({
+    mode:document.getElementById("s-mode").value,
+    logLevel:document.getElementById("s-log-level").value,
+    mixedPort:document.getElementById("s-mixed-port").value,
+    dnsMode:document.getElementById("s-dns-mode").value,
+    ipv6:document.getElementById("s-ipv6").checked,
+    tcpConcurrent:document.getElementById("s-tcp-concurrent").checked,
+    unifiedDelay:document.getElementById("s-unified-delay").checked,
+    sniffer:document.getElementById("s-sniffer").checked,
+    tunEnable:document.getElementById("s-tun-enable").checked,
+    tunStack:document.getElementById("s-tun-stack").value
+  });
+}
+function fillSettingsFromStatus(){
+  if(settingsFilled) return;
+  settingsFilled=true;
+  if(!state.settings){
+    const c=status.config||{};
+    state.settings=normalizeSettings({
+      mode:c.mode||undefined,logLevel:c.logLevel||undefined,
+      mixedPort:status.mixedPort||undefined,dnsMode:c.dnsMode||undefined,
+      ipv6:c.ipv6,tcpConcurrent:c.tcpConcurrent,unifiedDelay:c.unifiedDelay,
+      sniffer:c.sniffer,tunEnable:c.tunEnable,tunStack:c.tunStack||undefined
+    });
+  }
+  renderSettings();
+}
+
 function buildPayload(){
   state.rules=state.rules.map(migrateRule);
   const f=buildFragments(state,status);
@@ -721,10 +1092,10 @@ function buildPayload(){
 // ---- Actions ----
 async function refresh(){
   status=await backend("status"); renderStatus(); renderUsers(); renderBackups();
-  ensureDefaultActions(); syncActionUI(); renderRules();
+  renderWizards(); renderRules(); fillSettingsFromStatus(); renderSettings();
 }
 async function init(){
-  updateManualHint(); syncActionUI(); renderRules();
+  updateManualHint(); renderWizards(); renderRules();
   if(!window.ksu || typeof window.ksu.exec!=="function"){
     document.getElementById("nobridge").style.display="block"; return;
   }
@@ -737,6 +1108,16 @@ async function init(){
     document.getElementById("secret").value=state.secret||"";
     document.getElementById("allow-lan").checked=state.allowLan!==false;
     await refresh();
+    const gr=status.globalRules||{};
+    const hasFragments=state.rules.some(r=>r.enabled)||state.users.some(u=>u.enabled);
+    const hasGlobal=hasFragments||!!state.settings;
+    if(hasGlobal && ((hasFragments && !gr.markers) || !gr.payload)){
+      try{
+        const d=await backend("apply "+b64(buildPayload()));
+        msg("检测到全局规则未完整应用（配置可能被订阅更新/App 覆写），已自动重新应用（备份 "+d.backup+"），重启服务后生效。");
+        await refresh();
+      }catch(e){ msg("全局规则自动重新应用失败："+e.message); }
+    }
   }catch(e){ msg("初始化失败："+e.message); }
 }
 document.getElementById("btn-refresh").onclick=()=>refresh().catch(e=>msg(e.message));
@@ -758,7 +1139,7 @@ document.getElementById("btn-add-user").onclick=()=>{
   renderUsers(); msg("已添加用户 "+name+"，点“应用全部改动”后生效");
 };
 
-// rule form wiring
+// rule form wiring (four-step wizard)
 document.getElementById("tab-link").onclick=()=>setTab("link");
 document.getElementById("tab-manual").onclick=()=>setTab("manual");
 document.getElementById("r-url").addEventListener("input",e=>{
@@ -766,42 +1147,57 @@ document.getElementById("r-url").addEventListener("input",e=>{
   const inf=inferFromUrl(url);
   if(inf.format) document.getElementById("r-format").value=inf.format;
   if(nameAuto && inf.name) document.getElementById("r-name").value=inf.name;
-  if(/ip|cidr/i.test(url)) document.getElementById("r-behavior").value="ipcidr";
-  updateLinkPreview();
+  renderLinkWizard();
 });
-document.getElementById("r-name").addEventListener("input",()=>{nameAuto=false; updateLinkPreview();});
-["r-behavior","r-format","r-interval"].forEach(id=>
-  document.getElementById(id).addEventListener("change",updateLinkPreview));
-document.getElementById("r-group-search").addEventListener("input",syncActionUI);
-document.getElementById("m-group-search").addEventListener("input",syncActionUI);
-document.getElementById("r-drop").addEventListener("change",e=>{linkAction.rejectDrop=e.target.checked; updateLinkPreview();});
-document.getElementById("m-drop").addEventListener("change",e=>{manualAction.rejectDrop=e.target.checked; updateManualPreview();});
-document.getElementById("m-type").addEventListener("change",()=>{updateManualHint(); updateManualPreview();});
-document.getElementById("m-value").addEventListener("input",updateManualPreview);
-document.getElementById("btn-cancel-link").onclick=cancelEdit;
-document.getElementById("btn-cancel-manual").onclick=cancelEdit;
+document.getElementById("r-name").addEventListener("input",()=>{nameAuto=false; renderLinkWizard();});
+["r-format","r-interval"].forEach(id=>
+  document.getElementById(id).addEventListener("change",renderLinkWizard));
+document.getElementById("btn-link-next1").onclick=()=>{
+  if(!linkStepValid(linkWizardData(),1)) return msg("第 1 步：先填合法的规则链接");
+  linkWiz.step=2; renderLinkWizard();
+  document.getElementById("link-step-2").scrollIntoView({behavior:"smooth"});
+};
+document.getElementById("m-type").addEventListener("change",()=>{updateManualHint(); renderManualWizard();});
+document.getElementById("m-value").addEventListener("input",renderManualWizard);
+document.getElementById("btn-manual-next1").onclick=()=>{
+  if(!manualStepValid(manualWizardData(),1)) return msg("第 1 步：先填合法的规则内容");
+  manualWiz.step=2; renderManualWizard();
+  document.getElementById("manual-step-2").scrollIntoView({behavior:"smooth"});
+};
+document.getElementById("btn-manual-next2").onclick=()=>{
+  manualWiz.step=3; renderManualWizard();
+  document.getElementById("manual-step-3").scrollIntoView({behavior:"smooth"});
+};
+document.getElementById("btn-cancel-link").onclick=()=>{cancelEdit(); resetLinkWizard();};
+document.getElementById("btn-cancel-manual").onclick=()=>{cancelEdit(); resetManualWizard();};
 document.getElementById("btn-test").onclick=runHitTest;
 document.getElementById("test-input").addEventListener("keydown",e=>{if(e.key==="Enter")runHitTest();});
 
 document.getElementById("btn-add-rule").onclick=()=>{
+  const w=linkWizardData();
+  if(!linkStepValid(w,1)) return msg("第 1 步：规则链接必须是 http/https，名称只能用字母、数字、_、-");
+  if(!linkStepValid(w,2)) return msg("第 2 步：先选择命中规则（按域名 / 按 IP / 混合命中）");
+  const err=validateAction(linkWiz); if(err) return msg(err);
   const r=currentLinkRule();
-  if(!/^https?:\/\/[^\s"']+$/.test(r.url)) return msg("第 1 步：规则链接必须是 http/https 且不含空格引号");
-  if(!/^[A-Za-z0-9_-]{1,48}$/.test(r.name)) return msg("第 1 步：名称只能用字母、数字、_、-");
-  const err=validateAction(linkAction); if(err) return msg(err);
   if(state.rules.some((x,i)=>x.kind==="link"&&x.name===r.name&&i!==editIndex))
     return msg("已有同名规则链接："+r.name);
   saveRule(r);
-  if(editIndex<0){ document.getElementById("r-url").value=""; document.getElementById("r-name").value=""; nameAuto=true; updateLinkPreview(); }
+  resetLinkWizard();
 };
 document.getElementById("btn-add-manual").onclick=()=>{
   const {rule,clean}=currentManualRule();
   if(clean.error) return msg("第 1 步："+clean.error);
   rule.value=clean.value; rule.type=clean.type||rule.type;
-  const err=validateAction(manualAction); if(err) return msg(err);
+  const err=validateAction(manualWiz); if(err) return msg(err);
   if(state.rules.some((x,i)=>x.kind==="manual"&&x.type===rule.type&&x.value===rule.value&&i!==editIndex))
     return msg("已有一条相同的单条规则");
   saveRule(rule);
-  if(editIndex<0){ document.getElementById("m-value").value=""; updateManualPreview(); }
+  resetManualWizard();
+};
+document.getElementById("btn-settings-defaults").onclick=()=>{
+  state.settings=Object.assign({},DEFAULT_SETTINGS);
+  renderSettings();
+  msg("已恢复默认设置（规则模式/端口7890/fake-ip/TUN关），点“应用全部改动”后生效");
 };
 document.getElementById("btn-gen-secret").onclick=()=>{
   document.getElementById("secret").value=genPassword(24); };
@@ -813,11 +1209,14 @@ document.getElementById("btn-backup").onclick=async()=>{
 document.getElementById("btn-apply").onclick=async()=>{
   state.secret=document.getElementById("secret").value.trim();
   state.allowLan=document.getElementById("allow-lan").checked;
+  state.settings=readSettings();
   if(!/^[A-Za-z0-9._-]*$/.test(state.secret)) return msg("secret 只能用字母、数字、.、_、-");
+  const serr=validateSettings(state.settings);
+  if(serr) return msg("设置不合法："+serr);
   try{
     const payload=buildPayload();
     const d=await backend("apply "+b64(payload));
-    msg("应用成功（备份 "+d.backup+"）。重启服务后生效，secret 改动后 zashboard 需重新填。");
+    msg("应用成功"+(d.backup?"（备份 "+d.backup+"）":"（配置无变化）")+"。重启服务后生效，secret 改动后 zashboard 需重新填。");
     refresh();
   }catch(e){ msg("应用失败："+e.message); }
 };
