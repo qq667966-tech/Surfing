@@ -9,6 +9,8 @@ CONFIG="${SURFING_CONFIG:-$BOX_PATH/clash/config.yaml}"
 BOX_CONFIG="${SURFING_BOX_CONFIG:-$BOX_PATH/scripts/box.config}"
 STATE_DIR="${SURFING_STATE_DIR:-$BOX_PATH/webui}"
 STATE_FILE="$STATE_DIR/state.json"
+PAYLOAD_DIR="$STATE_DIR/payload"
+GLOBAL_LOG="$STATE_DIR/global-rules.log"
 BACKUP_DIR="$STATE_DIR/backups"
 MODULE_PROP="${SURFING_MODULE_PROP:-/data/adb/modules/Surfing/module.prop}"
 SERVICE="${SURFING_SERVICE:-$BOX_PATH/scripts/box.service}"
@@ -20,6 +22,23 @@ json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
 cfg_get() { # top-level scalar from config.yaml
   [ -f "$CONFIG" ] || return 0
   sed -n "s/^$1:[[:space:]]*//p" "$CONFIG" | head -n 1 | sed 's/[[:space:]]*#.*$//; s/^"//; s/"$//; s/^'\''//; s/'\''$//'
+}
+cfg_nested_get() { # section key -> scalar value of two-space indented key
+  [ -f "$CONFIG" ] || return 0
+  awk -v sec="$1:" -v key="$2" '
+    /^[^ #]/ { insec = (index($0, sec) == 1) }
+    insec && $0 ~ "^  " key ":" {
+      sub("^  " key ":[[:space:]]*", ""); sub(/[[:space:]]*#.*$/, "")
+      gsub(/^"|"$/, ""); print; exit
+    }' "$CONFIG"
+}
+global_log() {
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$GLOBAL_LOG" 2>/dev/null
+  # keep the log bounded
+  if [ -f "$GLOBAL_LOG" ] && [ "$(wc -l < "$GLOBAL_LOG" 2>/dev/null)" -gt 400 ]; then
+    tail -n 200 "$GLOBAL_LOG" > "$GLOBAL_LOG.tmp" 2>/dev/null && mv "$GLOBAL_LOG.tmp" "$GLOBAL_LOG"
+  fi
 }
 box_get() {
   [ -f "$BOX_CONFIG" ] || return 0
@@ -66,12 +85,22 @@ cmd_status() {
   if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_KERNEL_VERSION" ]; then
     kernel=$("$CLASH_BIN" -v 2>/dev/null | head -n 1)
   fi
-  printf '{"ok":true,"running":%s,"proxyMethod":"%s","proxyMode":"%s","mixedPort":"%s","controller":"%s","allowLan":"%s","secretSet":%s,"moduleVersion":"%s","kernelVersion":"%s","lanIp":"%s","groups":%s,"providers":%s}\n' \
+  gr_state=false; [ -f "$STATE_FILE" ] && gr_state=true
+  gr_payload=false; [ -f "$PAYLOAD_DIR/rules" ] && gr_payload=true
+  gr_markers=false
+  grep -q '# >>> SurfingWebUI:' "$CONFIG" 2>/dev/null && gr_markers=true
+  printf '{"ok":true,"running":%s,"proxyMethod":"%s","proxyMode":"%s","mixedPort":"%s","controller":"%s","allowLan":"%s","secretSet":%s,"moduleVersion":"%s","kernelVersion":"%s","lanIp":"%s","groups":%s,"providers":%s,"config":{"mode":"%s","logLevel":"%s","ipv6":"%s","tcpConcurrent":"%s","unifiedDelay":"%s","sniffer":"%s","tunEnable":"%s","tunStack":"%s","dnsMode":"%s"},"globalRules":{"state":%s,"payload":%s,"markers":%s}}\n' \
     "$running" "$(json_escape "$(box_get proxy_method)")" "$(json_escape "$(box_get proxy_mode)")" \
     "$(json_escape "$(cfg_get mixed-port)")" "$(json_escape "$(cfg_get external-controller)")" \
     "$(json_escape "$(cfg_get allow-lan)")" "$secret_set" "$(json_escape "$version")" \
     "$(json_escape "$kernel")" "$(json_escape "$(lan_ip)")" \
-    "$(group_names | json_list)" "$(provider_names | json_list)"
+    "$(group_names | json_list)" "$(provider_names | json_list)" \
+    "$(json_escape "$(cfg_get mode)")" "$(json_escape "$(cfg_get log-level)")" \
+    "$(json_escape "$(cfg_get ipv6)")" "$(json_escape "$(cfg_get tcp-concurrent)")" \
+    "$(json_escape "$(cfg_get unified-delay)")" "$(json_escape "$(cfg_nested_get sniffer enable)")" \
+    "$(json_escape "$(cfg_nested_get tun enable)")" "$(json_escape "$(cfg_nested_get tun stack)")" \
+    "$(json_escape "$(cfg_nested_get dns enhanced-mode)")" \
+    "$gr_state" "$gr_payload" "$gr_markers"
 }
 
 cmd_get_state() {
@@ -132,6 +161,163 @@ insert_section() {
   fi
 }
 
+# --- Settings merge helpers ---
+# Top-level scalar keys managed by the panel settings section.
+# settings file keys -> config keys; empty value = leave config as-is.
+setting_get() { sed -n "s/^$1=//p" "$2" | head -n 1; }
+
+validate_settings() { # $1 = settings file; echoes error or nothing
+  _f="$1"
+  _v=$(setting_get secret "$_f")
+  case "$_v" in *[!A-Za-z0-9._-]*) echo "secret 含非法字符"; return;; esac
+  for _k in allow_lan ipv6 tcp_concurrent unified_delay sniffer tun_enable; do
+    _v=$(setting_get "$_k" "$_f")
+    case "$_v" in true|false|'') ;; *) echo "$_k 不合法: $_v"; return;; esac
+  done
+  _v=$(setting_get mode "$_f")
+  case "$_v" in rule|global|direct|'') ;; *) echo "mode 不合法: $_v"; return;; esac
+  _v=$(setting_get log_level "$_f")
+  case "$_v" in silent|error|warning|info|debug|'') ;; *) echo "log_level 不合法: $_v"; return;; esac
+  _v=$(setting_get tun_stack "$_f")
+  case "$_v" in system|gvisor|mixed|'') ;; *) echo "tun_stack 不合法: $_v"; return;; esac
+  _v=$(setting_get dns_mode "$_f")
+  case "$_v" in fake-ip|redir-host|'') ;; *) echo "dns_mode 不合法: $_v"; return;; esac
+  _v=$(setting_get mixed_port "$_f")
+  if [ -n "$_v" ]; then
+    case "$_v" in *[!0-9]*) echo "mixed_port 不合法: $_v"; return;; esac
+    if [ "$_v" -lt 1024 ] || [ "$_v" -gt 65535 ]; then echo "mixed_port 超出 1024-65535: $_v"; return; fi
+    case "$_v" in 1536|7891|9090|1053) echo "mixed_port 与模块已有端口冲突: $_v"; return;; esac
+  fi
+}
+
+# Apply top-level scalars from settings file $2 to config text $1 -> stdout.
+# Only column-0 keys are touched; anchors and nested keys are preserved.
+apply_top_scalars() {
+  awk -v settings="$2" '
+    BEGIN {
+      map["secret"]="secret"; map["allow_lan"]="allow-lan"; map["mode"]="mode"
+      map["log_level"]="log-level"; map["ipv6"]="ipv6"
+      map["tcp_concurrent"]="tcp-concurrent"; map["unified_delay"]="unified-delay"
+      map["mixed_port"]="mixed-port"
+      while ((getline line < settings) > 0) {
+        eq = index(line, "="); if (!eq) continue
+        k = substr(line, 1, eq - 1); v = substr(line, eq + 1)
+        if (k in map && v != "") want[map[k]] = v
+        if (k == "secret") { want["secret"] = v; have_secret = 1 }
+      }
+    }
+    {
+      key = $0; sub(/:.*/, "", key)
+      if ($0 ~ /^[A-Za-z0-9_-]+:/ && (key in want) && !done[key]) {
+        if (key == "secret") print "secret: \"" want[key] "\""
+        else print key ": " want[key]
+        done[key] = 1; next
+      }
+      print
+    }
+    END {
+      for (key in want) if (!done[key]) {
+        if (key == "secret") print "secret: \"" want[key] "\""
+        else print key ": " want[key]
+      }
+    }' "$1"
+}
+
+# Set two-space indented key $3 inside top-level section $2 of file $1.
+# Inserts right after the section line when the key is missing; appends the
+# whole section when missing. Result -> $1.out. Empty value = no-op copy.
+set_nested() {
+  _file="$1"; _sec="$2"; _key="$3"; _val="$4"
+  if [ -z "$_val" ]; then cp "$_file" "$_file.out"; return 0; fi
+  awk -v sec="$_sec:" -v key="$_key" -v val="$_val" '
+    BEGIN { insec = 0; done = 0; seen_sec = 0 }
+    /^[^ #]/ {
+      if (insec && !done) { print "  " key ": " val; done = 1 }
+      insec = (index($0, sec) == 1)
+      if (insec) seen_sec = 1
+      print; next
+    }
+    {
+      if (insec && !done && $0 ~ "^  " key ":") {
+        print "  " key ": " val; done = 1; next
+      }
+      print
+    }
+    END {
+      if (!done) {
+        if (seen_sec) print "  " key ": " val
+        else { print sec; print "  " key ": " val }
+      }
+    }' "$_file" > "$_file.out"
+}
+
+# Merge payload dir $1 (state/auth/groups/providers/rules/settings) into
+# $CONFIG. Echoes "applied <backup>" or "unchanged"; returns nonzero with
+# message on stderr for validation/auth errors. Anti-loop: when the merged
+# result is byte-identical to the current config, nothing is written.
+merge_payload() {
+  _work="$1"
+  for _f in state auth groups providers rules settings; do
+    [ -f "$_work/$_f" ] || : > "$_work/$_f"
+  done
+  _err=$(validate_settings "$_work/settings")
+  if [ -n "$_err" ]; then echo "$_err" >&2; return 2; fi
+  if [ -s "$_work/auth" ] && grep -q '^authentication:' "$CONFIG" \
+     && ! grep -q '# >>> SurfingWebUI:auth' "$CONFIG"; then
+    echo "config.yaml 已有手工 authentication，请先手动合并或删除后再用面板管理用户" >&2
+    return 4
+  fi
+  _tmp="$_work/.merge.$$"; mkdir -p "$_tmp" || return 3
+  strip_blocks "$CONFIG" > "$_tmp/step0"
+  apply_top_scalars "$_tmp/step0" "$_work/settings" > "$_tmp/step1"
+  _cur="$_tmp/step1"
+  set_nested "$_cur" "sniffer" "enable" "$(setting_get sniffer "$_work/settings")"
+  mv "$_cur.out" "$_tmp/step1a"; _cur="$_tmp/step1a"
+  set_nested "$_cur" "tun" "enable" "$(setting_get tun_enable "$_work/settings")"
+  mv "$_cur.out" "$_tmp/step1b"; _cur="$_tmp/step1b"
+  set_nested "$_cur" "tun" "stack" "$(setting_get tun_stack "$_work/settings")"
+  mv "$_cur.out" "$_tmp/step1c"; _cur="$_tmp/step1c"
+  set_nested "$_cur" "dns" "enhanced-mode" "$(setting_get dns_mode "$_work/settings")"
+  mv "$_cur.out" "$_tmp/step1d"; _cur="$_tmp/step1d"
+  if [ -s "$_work/auth" ]; then
+    cat "$_cur" "$_work/auth" > "$_tmp/step2"; _cur="$_tmp/step2"
+  fi
+  insert_section "$_cur" "proxy-groups" "$_work/groups"; mv "$_cur.out" "$_tmp/step3"; _cur="$_tmp/step3"
+  insert_section "$_cur" "rule-providers" "$_work/providers"; mv "$_cur.out" "$_tmp/step4"; _cur="$_tmp/step4"
+  insert_section "$_cur" "rules" "$_work/rules"; mv "$_cur.out" "$_tmp/step5"; _cur="$_tmp/step5"
+
+  if cmp -s "$_cur" "$CONFIG"; then
+    rm -rf "$_tmp"
+    echo "unchanged"
+    return 0
+  fi
+  if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_VALIDATE" ]; then
+    if ! "$CLASH_BIN" -t -d "$(dirname "$CONFIG")" -f "$_cur" > "$_tmp/validate.log" 2>&1; then
+      echo "配置校验失败，已保留原配置：$(head -n 3 "$_tmp/validate.log" | tr '\n' ' ')" >&2
+      rm -rf "$_tmp"
+      return 5
+    fi
+  fi
+  _backup=$(do_backup) || { rm -rf "$_tmp"; echo "应用前备份失败" >&2; return 3; }
+  if ! cp "$_cur" "$CONFIG.tmp.$$" || ! mv "$CONFIG.tmp.$$" "$CONFIG"; then
+    rm -rf "$_tmp"; echo "写入配置失败" >&2; return 3
+  fi
+  rm -rf "$_tmp"
+  echo "applied $_backup"
+}
+
+# Persist payload sections next to state.json so apply-state can replay the
+# exact fragments the panel generated (shell-side JSON generation would be
+# fragile with Chinese names/escapes; payload+state are written together).
+save_payload() {
+  _src="$1"
+  mkdir -p "$PAYLOAD_DIR" || return 1
+  for _f in state auth groups providers rules settings; do
+    cp "$_src/$_f" "$PAYLOAD_DIR/$_f.tmp" && mv "$PAYLOAD_DIR/$_f.tmp" "$PAYLOAD_DIR/$_f" || return 1
+    chmod 600 "$PAYLOAD_DIR/$_f" 2>/dev/null
+  done
+}
+
 cmd_apply() {
   payload_b64="$1"
   case "$payload_b64" in ''|*[!A-Za-z0-9+/=]*) err "载荷不合法" 2;; esac
@@ -140,63 +326,75 @@ cmd_apply() {
   work="$STATE_DIR/.apply.$$"; mkdir -p "$work" || err "无法创建临时目录" 3
   trap 'rm -rf "$work"' EXIT INT TERM
   printf '%s' "$payload_b64" | base64 -d > "$work/payload" 2>/dev/null || err "载荷解码失败" 2
-  # Split payload into sections: ===STATE=== ===AUTH=== ===GROUPS===
-  # ===PROVIDERS=== ===RULES=== ===SETTINGS===
   awk -v dir="$work" '
     /^===[A-Z]+===$/ { name=substr($0,4,length($0)-6); next }
     name!="" { print > (dir "/" tolower(name)) }
   ' "$work/payload"
-  for f in state auth groups providers rules settings; do [ -f "$work/$f" ] || : > "$work/$f"; done
-
-  secret=$(sed -n 's/^secret=//p' "$work/settings" | head -n 1)
-  allow_lan=$(sed -n 's/^allow_lan=//p' "$work/settings" | head -n 1)
-  case "$secret" in *[!A-Za-z0-9._-]*) err "secret 含非法字符" 2;; esac
-  case "$allow_lan" in true|false|'') ;; *) err "allow_lan 不合法" 2;; esac
-
-  # Refuse to clobber a hand-written authentication block we do not own.
-  if [ -s "$work/auth" ] && grep -q '^authentication:' "$CONFIG" \
-     && ! grep -q '# >>> SurfingWebUI:auth' "$CONFIG"; then
-    err "config.yaml 已有手工 authentication，请先手动合并或删除后再用面板管理用户" 4
+  result=$(merge_payload "$work" 2>"$work/merge.err"); rc=$?
+  if [ $rc -ne 0 ]; then
+    err "$(json_escape "$(cat "$work/merge.err")")" $rc
   fi
-
-  backup_name=$(do_backup) || err "应用前备份失败" 3
-
-  strip_blocks "$CONFIG" > "$work/step0"
-  # secret / allow-lan top-level scalars
-  awk -v secret="$secret" -v lan="$allow_lan" '
-    BEGIN{s=0;l=0}
-    /^secret:/ && !s { print "secret: \"" secret "\""; s=1; next }
-    /^allow-lan:/ && !l { if(lan!="") print "allow-lan: " lan; else print; l=1; next }
-    {print}
-    END{ if(!s) print "secret: \"" secret "\""; if(!l && lan!="") print "allow-lan: " lan }
-  ' "$work/step0" > "$work/step1"
-
-  cur="$work/step1"
-  # authentication is a top-level block of its own: append at end.
-  if [ -s "$work/auth" ]; then
-    cat "$cur" "$work/auth" > "$work/step2"; cur="$work/step2"
-  fi
-  insert_section "$cur" "proxy-groups" "$work/groups"; mv "$cur.out" "$work/step3"; cur="$work/step3"
-  insert_section "$cur" "rule-providers" "$work/providers"; mv "$cur.out" "$work/step4"; cur="$work/step4"
-  insert_section "$cur" "rules" "$work/rules"; mv "$cur.out" "$work/step5"; cur="$work/step5"
-
-  # Validate with the core when available; never install a broken config.
-  if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_VALIDATE" ]; then
-    if ! "$CLASH_BIN" -t -d "$(dirname "$CONFIG")" -f "$cur" > "$work/validate.log" 2>&1; then
-      msg=$(json_escape "$(head -n 3 "$work/validate.log")")
-      err "配置校验失败，已保留原配置（备份 $backup_name）：$msg" 5
-    fi
-  fi
-  cp "$cur" "$CONFIG.tmp.$$" && mv "$CONFIG.tmp.$$" "$CONFIG" || err "写入配置失败" 3
   cp "$work/state" "$STATE_FILE" || err "保存状态失败" 3
   chmod 600 "$STATE_FILE" 2>/dev/null
-  echo "{\"ok\":true,\"backup\":\"$backup_name\"}"
+  save_payload "$work" || err "保存全局规则载荷失败" 3
+  case "$result" in
+    applied\ *) echo "{\"ok\":true,\"backup\":\"${result#applied }\"}" ;;
+    *) echo '{"ok":true,"backup":"","unchanged":true}' ;;
+  esac
+}
+
+# Re-apply global rules/settings from the saved payload without the panel.
+# Called by the config watcher, at boot, and before service restart.
+# Always exits 0 for no-op cases so boot/watcher paths stay best-effort;
+# real merge failures exit nonzero and are logged.
+cmd_apply_state() {
+  mkdir -p "$STATE_DIR" "$BACKUP_DIR" 2>/dev/null
+  if [ ! -f "$STATE_FILE" ]; then
+    echo '{"ok":true,"applied":false,"reason":"no-state"}'; return 0
+  fi
+  if [ ! -f "$PAYLOAD_DIR/rules" ]; then
+    global_log "apply-state skipped: payload missing (old panel version), open panel once to regenerate"
+    echo '{"ok":true,"applied":false,"reason":"payload-missing"}'; return 0
+  fi
+  if ! cmp -s "$PAYLOAD_DIR/state" "$STATE_FILE"; then
+    global_log "apply-state skipped: state/payload mismatch, waiting for panel re-apply"
+    echo '{"ok":true,"applied":false,"reason":"state-payload-mismatch"}'; return 0
+  fi
+  [ -f "$CONFIG" ] || { global_log "apply-state failed: config.yaml missing"; err "config.yaml 不存在" 2; }
+  lock="$STATE_DIR/.apply-state.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    # stale lock older than 120s: steal it
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
+      rmdir "$lock" 2>/dev/null; mkdir "$lock" 2>/dev/null || {
+        echo '{"ok":true,"applied":false,"reason":"locked"}'; return 0; }
+    else
+      echo '{"ok":true,"applied":false,"reason":"locked"}'; return 0
+    fi
+  fi
+  trap 'rmdir "$STATE_DIR/.apply-state.lock" 2>/dev/null' EXIT INT TERM
+  err_file="$STATE_DIR/.apply-state.err.$$"
+  result=$(merge_payload "$PAYLOAD_DIR" 2>"$err_file"); rc=$?
+  if [ $rc -ne 0 ]; then
+    msg=$(cat "$err_file" 2>/dev/null); rm -f "$err_file"
+    global_log "apply-state failed (rc=$rc): $msg"
+    err "$(json_escape "$msg")" $rc
+  fi
+  rm -f "$err_file"
+  case "$result" in
+    applied\ *)
+      global_log "apply-state re-applied global rules (backup ${result#applied })"
+      echo "{\"ok\":true,\"applied\":true,\"backup\":\"${result#applied }\"}" ;;
+    *)
+      echo '{"ok":true,"applied":false,"reason":"already-applied"}' ;;
+  esac
 }
 
 cmd_restart() {
+  # Global rules first, then restart so the core loads the merged config.
+  gr=$(cmd_apply_state 2>/dev/null) || gr='{"ok":false}'
   if [ -x "$SERVICE" ]; then
     "$SERVICE" restart >/dev/null 2>&1 || { "$SERVICE" stop >/dev/null 2>&1; "$SERVICE" start >/dev/null 2>&1; }
-    echo '{"ok":true}'
+    echo "{\"ok\":true,\"globalRules\":$gr}"
   else
     err "找不到 box.service" 2
   fi
@@ -206,6 +404,7 @@ case "$1" in
   status) cmd_status ;;
   get-state) cmd_get_state ;;
   apply) cmd_apply "$2" ;;
+  apply-state) cmd_apply_state ;;
   backup) cmd_backup ;;
   list-backups) cmd_list_backups ;;
   rollback) cmd_rollback "$2" ;;

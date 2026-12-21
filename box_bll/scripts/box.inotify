@@ -34,6 +34,8 @@ SERVICE_PATH="${SCRIPTS_DIR}/box.service"
 TPROXY_PATH="${SCRIPTS_DIR}/box.iptables"
 INOTIFY_SCRIPT="/data/adb/box_bll/scripts/box.inotify"
 MODULE_DIR="/data/adb/modules/Surfing"
+CLASH_PATH="/data/adb/box_bll/clash"
+WEBUI_SCRIPT="${SCRIPTS_DIR}/box.webui"
 HOSTS_PATH="/data/adb/box_bll/clash/etc"
 HOSTS_FILE="/data/adb/box_bll/clash/etc/hosts"
 SYSTEM_HOSTS="/system/etc/hosts"
@@ -131,6 +133,23 @@ handle_hosts_event() {
 }
 handle_hosts_event
 
+# Global rules: config.yaml overwritten by subscription update / app import /
+# module upgrade -> re-merge panel state automatically. Our own write also
+# triggers this, but apply-state detects already-applied and writes nothing,
+# so it cannot loop.
+handle_config_event() {
+    [ "$MONITOR_FILE" = "config.yaml" ] || return 0
+    case "$EVENT" in
+        c|w|n) ;;
+        *) return 0 ;;
+    esac
+    [ -f "$WEBUI_SCRIPT" ] || return 0
+    sleep 0.5
+    log Info "config.yaml 已变动，重新应用全局规则."
+    sh "$WEBUI_SCRIPT" apply-state >> "${RUN_LOG}" 2>> "${ERR_LOG}"
+}
+handle_config_event
+
 ensure_inotifyd() {
     local target="$1"
     if ! pgrep -f "inotifyd $INOTIFY_SCRIPT $target" > /dev/null; then
@@ -148,5 +167,6 @@ handle_inotify_event() {
     [ ! -d "$HOSTS_PATH" ] && /system/bin/mkdir -p "$HOSTS_PATH"
     ensure_inotifyd "$MODULE_DIR"
     ensure_inotifyd "$HOSTS_PATH"
+    ensure_inotifyd "$CLASH_PATH"
 }
 handle_inotify_event
