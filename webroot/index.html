@@ -78,6 +78,7 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
 <section class="card"><h2>状态</h2><div class="kv" id="status"></div>
   <div class="row" style="margin-top:10px">
     <button id="btn-refresh" class="ghost">刷新</button>
+    <button id="btn-reload" class="ghost">热重载</button>
     <button id="btn-restart" class="ghost">重启服务</button>
     <a href="http://127.0.0.1:9090/ui"><button class="ghost" type="button">打开 zashboard</button></a>
   </div>
@@ -221,7 +222,7 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
 </section>
 
 <section class="card"><h2>设置</h2>
-  <p class="meta">常用内核设置，和全局规则同一套机制：独立保存、统一点「应用全部改动」生效，更新订阅/App 覆写配置后自动恢复，不用改 YAML。改完需重启服务。</p>
+  <p class="meta">常用内核设置，和全局规则同一套机制：独立保存、统一点「应用并热重载」立即生效（不用重启服务），更新订阅/App 覆写配置后自动恢复，不用改 YAML。例外：TUN 协议栈、混合端口、secret/控制器变更热重载后可能仍需重启服务才完全生效。</p>
   <div class="row">
     <div class="grow"><label>运行模式 mode</label>
       <select id="s-mode">
@@ -252,7 +253,7 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
   <label style="display:block"><input type="checkbox" id="s-tcp-concurrent" style="width:auto"> TCP 并发 tcp-concurrent（多 IP 同时拨号取最快）</label>
   <label style="display:block"><input type="checkbox" id="s-unified-delay" style="width:auto"> 统一延迟 unified-delay（测速口径统一，数值更可比）</label>
   <label style="display:block"><input type="checkbox" id="s-sniffer" style="width:auto"> 域名嗅探 sniffer（从 TLS/HTTP 提取域名提升分流命中）</label>
-  <label style="display:block;margin-top:8px"><input type="checkbox" id="s-tun-enable" style="width:auto"> TUN 虚拟网卡（接管全部流量，改动必须重启服务；与模块 TPROXY 透明代理二选一，勿同时乱开）</label>
+  <label style="display:block;margin-top:8px"><input type="checkbox" id="s-tun-enable" style="width:auto"> TUN 虚拟网卡（接管全部流量，改动热重载后可能仍需重启服务；与模块 TPROXY 透明代理二选一，勿同时乱开）</label>
   <label>TUN 协议栈 stack</label>
   <select id="s-tun-stack">
     <option value="gvisor">gvisor（用户态，兼容性好，当前默认）</option>
@@ -278,10 +279,10 @@ details.advanced summary{color:var(--muted);font-size:13px;cursor:pointer;paddin
 
 <section class="card"><h2>应用与备份</h2>
   <div class="row">
-    <button id="btn-apply">应用全部改动</button>
+    <button id="btn-apply">应用并热重载</button>
     <button id="btn-backup" class="ghost">立即备份配置</button>
   </div>
-  <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。应用后成为全局规则：订阅更新、App 覆写或模块升级替换 config.yaml 时自动重新合并，服务重启前也会先重应用。</p>
+  <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。应用后自动热重载内核立即生效，不用重启服务；成为全局规则后，订阅更新、App 覆写或模块升级替换 config.yaml 时自动重新合并并热重载。TUN 协议栈、混合端口、secret/控制器变更可能仍需重启；secret 热重载后新值生效，zashboard 需重新填，面板后续请求自动用新值。</p>
   <div id="backups"></div>
 </section>
 <div id="msg"></div>
@@ -669,6 +670,20 @@ async function backend(args){
   return data;
 }
 
+// ---- Hot reload result wording ----
+function reloadText(r){
+  if(!r) return "未知";
+  switch(r.status){
+    case "ok": return "已热重载生效";
+    case "skipped-not-running": return "服务未运行，下次启动生效";
+    case "skipped-unchanged": return "配置无变化，未重载";
+    case "skipped": return "未重载";
+    case "failed": return "热重载失败"+(r.reason?"（"+r.reason+"）":"")+"，配置已保存，请重启服务";
+    default: return r.status||"未知";
+  }
+}
+let lastReloadLocal=null;
+
 // ---- Rendering (textContent only for external strings) ----
 function renderStatus(){
   const s=status, box=document.getElementById("status"); box.textContent="";
@@ -680,6 +695,8 @@ function renderStatus(){
     ["TUN",(s.config&&(s.config.tunEnable==="true"?"开（"+(s.config.tunStack||"")+"）":"关"))||"未知"],
     ["DNS 模式",(s.config&&s.config.dnsMode)||"未知"],
     ["全局规则",s.globalRules?(s.globalRules.markers?"已应用（自动保持）":(s.globalRules.state?"待重新应用":"未设置")):"未知"],
+    ["上次热重载",(()=>{const r=lastReloadLocal||s.lastReload;
+      return r?reloadText(r)+(r.time?" · "+r.time:""):"还没重载过";})()],
     ["模块版本",s.moduleVersion||"未知"],
     ["内核版本",s.kernelVersion||"未知"],["局域网 IP",s.lanIp||"未探测到"]];
   for(const [k,v] of rows){ box.appendChild(el("b",null,k)); box.appendChild(el("span",null,v)); }
@@ -984,10 +1001,10 @@ function saveRule(rule){
   if(editIndex>=0){
     rule.enabled=state.rules[editIndex].enabled;
     state.rules[editIndex]=rule;
-    msg("已保存第 "+(editIndex+1)+" 条规则，点“应用全部改动”后生效");
+    msg("已保存第 "+(editIndex+1)+" 条规则，点“应用并热重载”后生效");
   }else{
     state.rules.push(rule);
-    msg("已添加规则（排在第 "+state.rules.length+" 位），点“应用全部改动”后生效");
+    msg("已添加规则（排在第 "+state.rules.length+" 位），点“应用并热重载”后生效");
   }
   cancelEdit(); renderRules();
 }
@@ -1028,7 +1045,7 @@ async function renderBackups(){
       if(!/^[A-Za-z0-9._-]+$/.test(name)) return;
       const row=el("div","row"); row.appendChild(el("span","meta grow",name));
       const btn=el("button","ghost small","回滚到此备份");
-      btn.onclick=async()=>{ try{ await backend("rollback "+name); msg("已回滚到 "+name+"，重启服务后生效"); refresh(); }
+      btn.onclick=async()=>{ try{ const d=await backend("rollback "+name); lastReloadLocal=d.reload; msg("已回滚到 "+name+"，"+reloadText(d.reload)); refresh(); }
         catch(e){ msg("回滚失败："+e.message); } };
       row.appendChild(btn); box.appendChild(row);
     });
@@ -1114,7 +1131,8 @@ async function init(){
     if(hasGlobal && ((hasFragments && !gr.markers) || !gr.payload)){
       try{
         const d=await backend("apply "+b64(buildPayload()));
-        msg("检测到全局规则未完整应用（配置可能被订阅更新/App 覆写），已自动重新应用（备份 "+d.backup+"），重启服务后生效。");
+        lastReloadLocal=d.reload;
+        msg("检测到全局规则未完整应用（配置可能被订阅更新/App 覆写），已自动重新应用（备份 "+d.backup+"），"+reloadText(d.reload)+"。");
         await refresh();
       }catch(e){ msg("全局规则自动重新应用失败："+e.message); }
     }
@@ -1124,6 +1142,11 @@ document.getElementById("btn-refresh").onclick=()=>refresh().catch(e=>msg(e.mess
 document.getElementById("btn-restart").onclick=async()=>{
   try{ await backend("restart"); msg("服务已重启"); setTimeout(()=>refresh().catch(()=>{}),1500); }
   catch(e){ msg("重启失败："+e.message); } };
+document.getElementById("btn-reload").onclick=async()=>{
+  try{ const d=await backend("reload"); lastReloadLocal=d.reload;
+    msg(reloadText(d.reload)+"，不用重启服务。"); refresh(); }
+  catch(e){ lastReloadLocal={status:"failed",reason:e.message};
+    msg(e.message+"。配置没丢，可点「重启服务」兜底。"); refresh().catch(()=>{}); } };
 document.getElementById("btn-add-user").onclick=()=>{
   const name=document.getElementById("u-name").value.trim();
   let pass=document.getElementById("u-pass").value.trim();
@@ -1136,7 +1159,7 @@ document.getElementById("btn-add-user").onclick=()=>{
   if(mode==="group" && (!group || group.includes(","))) return msg("请填写指定策略组名（不能含逗号）");
   state.users.push({name,password:pass,mode,group,enabled:true});
   document.getElementById("u-name").value=""; document.getElementById("u-pass").value="";
-  renderUsers(); msg("已添加用户 "+name+"，点“应用全部改动”后生效");
+  renderUsers(); msg("已添加用户 "+name+"，点“应用并热重载”后生效");
 };
 
 // rule form wiring (four-step wizard)
@@ -1197,7 +1220,7 @@ document.getElementById("btn-add-manual").onclick=()=>{
 document.getElementById("btn-settings-defaults").onclick=()=>{
   state.settings=Object.assign({},DEFAULT_SETTINGS);
   renderSettings();
-  msg("已恢复默认设置（规则模式/端口7890/fake-ip/TUN关），点“应用全部改动”后生效");
+  msg("已恢复默认设置（规则模式/端口7890/fake-ip/TUN关），点“应用并热重载”后生效");
 };
 document.getElementById("btn-gen-secret").onclick=()=>{
   document.getElementById("secret").value=genPassword(24); };
@@ -1216,7 +1239,8 @@ document.getElementById("btn-apply").onclick=async()=>{
   try{
     const payload=buildPayload();
     const d=await backend("apply "+b64(payload));
-    msg("应用成功"+(d.backup?"（备份 "+d.backup+"）":"（配置无变化）")+"。重启服务后生效，secret 改动后 zashboard 需重新填。");
+    lastReloadLocal=d.reload;
+    msg("应用成功"+(d.backup?"（备份 "+d.backup+"）":"（配置无变化）")+"，"+reloadText(d.reload)+"。secret 改动热重载后新值生效，zashboard 需重新填。");
     refresh();
   }catch(e){ msg("应用失败："+e.message); }
 };
