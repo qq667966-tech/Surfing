@@ -18,6 +18,16 @@ CLASH_BIN="${SURFING_CLASH_BIN:-$BOX_PATH/bin/clash}"
 CURL_BIN="${SURFING_CURL_BIN:-}"
 PID_FILE="${SURFING_PID_FILE:-$BOX_PATH/run/clash.pid}"
 LAST_RELOAD_FILE="$STATE_DIR/last-reload.json"
+# --- SublinkPro optional component (pinned release, hash-verified) ---
+SUBLINK_DIR="${SURFING_SUBLINK_DIR:-$BOX_PATH/sublinkpro}"
+SUBLINK_BIN="$SUBLINK_DIR/sublinkPro"
+SUBLINK_DB="$SUBLINK_DIR/db"
+SUBLINK_PID="$SUBLINK_DIR/sublink.pid"
+SUBLINK_LOG="$SUBLINK_DIR/sublink.log"
+SUBLINK_PORT="${SURFING_SUBLINK_PORT:-18000}"
+SUBLINK_VERSION="v1.3.3"
+SUBLINK_URL="https://github.com/ZeroDeng01/sublinkPro/releases/download/v1.3.3/sublinkPro-linux-arm64"
+SUBLINK_SHA256="${SURFING_SUBLINK_SHA256:-7a1b9d33967eb50bf5c182e47400413b6ac205d72f2c6a7ffc0e17c2136b038b}"
 
 err() { echo "{\"ok\":false,\"error\":\"$1\"}"; exit "${2:-1}"; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
@@ -56,7 +66,8 @@ group_names() {
 provider_names() {
   [ -f "$CONFIG" ] || return 0
   # Provider keys may be quoted and non-ASCII, e.g. "1.主要地址":
-  awk '/^proxy-providers:/{f=1;next} /^[^ #]/{f=0} f && /^  [^ #]/{
+  awk '/# >>> SurfingWebUI:subscriptions/{skip=1;next} /# <<< SurfingWebUI:subscriptions/{skip=0;next}
+    /^proxy-providers:/{f=1;next} /^[^ #]/{f=0} f && !skip && /^  [^ #]/{
     line=$0; sub(/^  /,"",line)
     if (line ~ /^"/) { sub(/^"/,"",line); sub(/".*/,"",line) }
     else if (line ~ /^'\''/) { sub(/^'\''/,"",line); sub(/'\''.*/,"",line) }
@@ -373,7 +384,7 @@ set_nested() {
 # result is byte-identical to the current config, nothing is written.
 merge_payload() {
   _work="$1"
-  for _f in state auth groups providers rules settings; do
+  for _f in state auth groups providers subscriptions rules settings expiry; do
     [ -f "$_work/$_f" ] || : > "$_work/$_f"
   done
   _err=$(validate_settings "$_work/settings")
@@ -384,6 +395,40 @@ merge_payload() {
     return 4
   fi
   _tmp="$_work/.merge.$$"; mkdir -p "$_tmp" || return 3
+  # Drop expired 7890 users at merge time so apply-state replay also
+  # enforces expiry without the panel. expiry file: name<TAB>YYYY-MM-DD
+  cp "$_work/auth" "$_tmp/auth"; cp "$_work/rules" "$_tmp/rules"
+  if [ -s "$_work/expiry" ]; then
+    _today=$(date +%F)
+    awk -v today="$_today" -v expf="$_work/expiry" '
+      BEGIN{ while((getline line < expf)>0){ n=split(line,a,"\t"); if(n>=2) expd[a[1]]=a[2] } }
+      /# >>> SurfingWebUI:auth/{inauth=1;next}
+      /# <<< SurfingWebUI:auth/{inauth=0;next}
+      inauth && /^  - "/ {
+        line=$0; sub(/^  - "/,"",line); sub(/:.*/,"",line)
+        if ((line in expd) && expd[line] < today) next
+        entries[++c]=$0; next
+      }
+      inauth { next }
+      { print }
+      END{
+        if (c>0) {
+          print "# >>> SurfingWebUI:auth"; print "authentication:"
+          for(i=1;i<=c;i++) print entries[i]
+          print "skip-auth-prefixes:"; print "  - 127.0.0.1/8"
+          print "# <<< SurfingWebUI:auth"
+        }
+      }' "$_tmp/auth" > "$_tmp/auth.f" && mv "$_tmp/auth.f" "$_tmp/auth"
+    awk -v today="$_today" -v expf="$_work/expiry" '
+      BEGIN{ while((getline line < expf)>0){ n=split(line,a,"\t"); if(n>=2) expd[a[1]]=a[2] } }
+      /IN-USER,/ {
+        line=$0; sub(/.*IN-USER,/,"",line); sub(/,.*/,"",line)
+        if ((line in expd) && expd[line] < today) next
+      }
+      { print }' "$_tmp/rules" > "$_tmp/rules.f" && mv "$_tmp/rules.f" "$_tmp/rules"
+    # rules fragment with only markers left -> empty it
+    if ! grep -q '^  - ' "$_tmp/rules"; then : > "$_tmp/rules"; fi
+  fi
   strip_blocks "$CONFIG" > "$_tmp/step0"
   apply_top_scalars "$_tmp/step0" "$_work/settings" > "$_tmp/step1"
   _cur="$_tmp/step1"
@@ -395,12 +440,13 @@ merge_payload() {
   mv "$_cur.out" "$_tmp/step1c"; _cur="$_tmp/step1c"
   set_nested "$_cur" "dns" "enhanced-mode" "$(setting_get dns_mode "$_work/settings")"
   mv "$_cur.out" "$_tmp/step1d"; _cur="$_tmp/step1d"
-  if [ -s "$_work/auth" ]; then
-    cat "$_cur" "$_work/auth" > "$_tmp/step2"; _cur="$_tmp/step2"
+  if [ -s "$_tmp/auth" ]; then
+    cat "$_cur" "$_tmp/auth" > "$_tmp/step2"; _cur="$_tmp/step2"
   fi
   insert_section "$_cur" "proxy-groups" "$_work/groups"; mv "$_cur.out" "$_tmp/step3"; _cur="$_tmp/step3"
+  insert_section "$_cur" "proxy-providers" "$_work/subscriptions"; mv "$_cur.out" "$_tmp/step3b"; _cur="$_tmp/step3b"
   insert_section "$_cur" "rule-providers" "$_work/providers"; mv "$_cur.out" "$_tmp/step4"; _cur="$_tmp/step4"
-  insert_section "$_cur" "rules" "$_work/rules"; mv "$_cur.out" "$_tmp/step5"; _cur="$_tmp/step5"
+  insert_section "$_cur" "rules" "$_tmp/rules"; mv "$_cur.out" "$_tmp/step5"; _cur="$_tmp/step5"
 
   if cmp -s "$_cur" "$CONFIG"; then
     rm -rf "$_tmp"
@@ -428,7 +474,7 @@ merge_payload() {
 save_payload() {
   _src="$1"
   mkdir -p "$PAYLOAD_DIR" || return 1
-  for _f in state auth groups providers rules settings; do
+  for _f in state auth groups providers subscriptions rules settings expiry; do
     cp "$_src/$_f" "$PAYLOAD_DIR/$_f.tmp" && mv "$PAYLOAD_DIR/$_f.tmp" "$PAYLOAD_DIR/$_f" || return 1
     chmod 600 "$PAYLOAD_DIR/$_f" 2>/dev/null
   done
@@ -526,6 +572,170 @@ cmd_restart() {
   fi
 }
 
+# --- SublinkPro optional component ---
+# Pinned official release only; SHA256 verified before install. Runs on
+# fixed port 18000 with its own db dir. NOTE: upstream may listen on all
+# interfaces and ships default admin/123456; panel warns, we do not add
+# firewall rules (risk breaking transparent proxy) -- stop it when unused.
+sublink_pid() {
+  [ -f "$SUBLINK_PID" ] || return 1
+  _pid=$(cat "$SUBLINK_PID" 2>/dev/null)
+  case "$_pid" in ''|*[!0-9]*) return 1;; esac
+  kill -0 "$_pid" 2>/dev/null || return 1
+  # only ever signal our own binary
+  if [ -r "/proc/$_pid/cmdline" ]; then
+    tr '\0' ' ' < "/proc/$_pid/cmdline" 2>/dev/null | grep -q "sublinkPro" || return 2
+  fi
+  echo "$_pid"
+}
+sublink_status_json() {
+  _installed=false; [ -x "$SUBLINK_BIN" ] && _installed=true
+  _running=false; _pid=""
+  if _p=$(sublink_pid); then _running=true; _pid="$_p"; fi
+  _auto=false; [ -f "$SUBLINK_DIR/autostart" ] && _auto=true
+  printf '{"installed":%s,"running":%s,"pid":"%s","port":%s,"version":"%s","autostart":%s,"url":"http://127.0.0.1:%s"}' \
+    "$_installed" "$_running" "$_pid" "$SUBLINK_PORT" "$SUBLINK_VERSION" "$_auto" "$SUBLINK_PORT"
+}
+cmd_sublink_status() { echo "{\"ok\":true,\"sublink\":$(sublink_status_json)}"; }
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" 2>/dev/null | awk '{print $1}'
+  elif [ -x "$BOX_PATH/bin/busybox" ]; then "$BOX_PATH/bin/busybox" sha256sum "$1" 2>/dev/null | awk '{print $1}'
+  fi
+}
+cmd_sublink_install() {
+  if sublink_pid >/dev/null; then err "SublinkPro 正在运行，先停止再安装/更新" 2; fi
+  _curl=$(curl_bin)
+  [ -n "$_curl" ] && [ -x "$_curl" ] || err "curl 不可用，无法下载" 3
+  mkdir -p "$SUBLINK_DIR" "$SUBLINK_DB" || err "无法创建 $SUBLINK_DIR" 3
+  _tmp="$SUBLINK_DIR/.download.$$"
+  rm -f "$_tmp"
+  if ! "$_curl" -fL --retry 3 -m 300 -o "$_tmp" "$SUBLINK_URL" 2>/dev/null; then
+    rm -f "$_tmp"; err "下载失败（网络或 GitHub 不通），未安装" 3
+  fi
+  _hash=$(sha256_of "$_tmp")
+  if [ -z "$_hash" ]; then rm -f "$_tmp"; err "无法计算 SHA256，未安装" 3; fi
+  if [ "$_hash" != "$SUBLINK_SHA256" ]; then
+    rm -f "$_tmp"
+    err "SHA256 校验失败（期望 $SUBLINK_SHA256，实际 $_hash），已删除下载文件，未安装" 3
+  fi
+  chmod 755 "$_tmp" || { rm -f "$_tmp"; err "设置执行权限失败" 3; }
+  mv "$_tmp" "$SUBLINK_BIN" || err "安装失败" 3
+  global_log "sublinkpro $SUBLINK_VERSION installed (sha256 verified)"
+  echo "{\"ok\":true,\"sublink\":$(sublink_status_json)}"
+}
+cmd_sublink_start() {
+  [ -x "$SUBLINK_BIN" ] || err "SublinkPro 未安装，先点一键安装" 2
+  if _p=$(sublink_pid); then
+    echo "{\"ok\":true,\"alreadyRunning\":true,\"sublink\":$(sublink_status_json)}"; return 0
+  fi
+  mkdir -p "$SUBLINK_DIR" "$SUBLINK_DB" || err "无法创建数据目录" 3
+  : >> "$SUBLINK_LOG" 2>/dev/null
+  ( cd "$SUBLINK_DIR" && exec env SUBLINK_PORT="$SUBLINK_PORT" SUBLINK_DB_PATH="$SUBLINK_DB" \
+      "$SUBLINK_BIN" >> "$SUBLINK_LOG" 2>&1 ) &
+  _pid=$!
+  echo "$_pid" > "$SUBLINK_PID"
+  sleep 1
+  if kill -0 "$_pid" 2>/dev/null; then
+    global_log "sublinkpro started pid=$_pid port=$SUBLINK_PORT"
+    echo "{\"ok\":true,\"sublink\":$(sublink_status_json)}"
+  else
+    rm -f "$SUBLINK_PID"
+    err "SublinkPro 启动后立即退出，看日志尾部排查（端口 $SUBLINK_PORT 可能被占用）" 3
+  fi
+}
+cmd_sublink_stop() {
+  _p=$(sublink_pid); _rc=$?
+  if [ $_rc -eq 2 ]; then err "pid 文件指向的不是 SublinkPro 进程，拒绝停止，请手动检查" 2; fi
+  if [ $_rc -ne 0 ]; then
+    rm -f "$SUBLINK_PID"
+    echo "{\"ok\":true,\"alreadyStopped\":true,\"sublink\":$(sublink_status_json)}"; return 0
+  fi
+  kill -TERM "$_p" 2>/dev/null
+  _i=0
+  while kill -0 "$_p" 2>/dev/null && [ $_i -lt 25 ]; do sleep 0.2 2>/dev/null || sleep 1; _i=$((_i+1)); done
+  kill -0 "$_p" 2>/dev/null && kill -KILL "$_p" 2>/dev/null
+  rm -f "$SUBLINK_PID"
+  global_log "sublinkpro stopped pid=$_p"
+  echo "{\"ok\":true,\"sublink\":$(sublink_status_json)}"
+}
+cmd_sublink_restart() {
+  cmd_sublink_stop >/dev/null || true
+  cmd_sublink_start
+}
+cmd_sublink_log() {
+  if [ -f "$SUBLINK_LOG" ]; then
+    printf '{"ok":true,"lines":'
+    tail -n 100 "$SUBLINK_LOG" 2>/dev/null | json_list
+    printf '}\n'
+  else
+    echo '{"ok":true,"lines":[]}'
+  fi
+}
+cmd_sublink_autostart() {
+  mkdir -p "$SUBLINK_DIR" || err "无法创建目录" 3
+  case "$1" in
+    on) : > "$SUBLINK_DIR/autostart" ;;
+    off) rm -f "$SUBLINK_DIR/autostart" ;;
+    *) err "autostart 参数应为 on/off" 2 ;;
+  esac
+  echo "{\"ok\":true,\"sublink\":$(sublink_status_json)}"
+}
+
+# --- Node speed test via external-controller ---
+# GET /providers/proxies/{name}/healthcheck -> 204
+# GET /group/{name}/delay?url=..&timeout=5000 -> {node: delayMs,...}
+# PUT /providers/proxies/{name} -> 204 (force subscription refresh)
+# $1=provider|group|update  $2=URL-encoded name (panel encodeURIComponent)
+cmd_speedtest() {
+  _kind="$1"; _name="$2"
+  case "$_name" in ''|*[!A-Za-z0-9%._~-]*) err "名称编码不合法" 2;; esac
+  service_running || err "服务未运行，先启动服务再测速" 2
+  _ctl=$(cfg_get external-controller); _port=${_ctl##*:}
+  case "$_port" in ''|*[!0-9]*) err "external-controller 未配置" 2;; esac
+  _curl=$(curl_bin)
+  [ -n "$_curl" ] && [ -x "$_curl" ] || err "curl 不可用" 3
+  _secret=$(cfg_get secret)
+  _test_url="https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204"
+  case "$_kind" in
+    provider) _method=GET; _path="/providers/proxies/$_name/healthcheck" ;;
+    update) _method=PUT; _path="/providers/proxies/$_name" ;;
+    group) _method=GET; _path="/group/$_name/delay?url=$_test_url&timeout=5000&expected=204" ;;
+    *) err "测速类型应为 provider/group/update" 2 ;;
+  esac
+  _body_file="${TMPDIR:-/tmp}/.surfing-speedtest.$$"
+  if [ -n "$_secret" ]; then
+    _out=$("$_curl" -sS -m 20 -o "$_body_file" -w '%{http_code} %{time_total}' -X "$_method" \
+      -H "Authorization: Bearer $_secret" "http://127.0.0.1:$_port$_path" 2>/dev/null); _rc=$?
+  else
+    _out=$("$_curl" -sS -m 20 -o "$_body_file" -w '%{http_code} %{time_total}' -X "$_method" \
+      "http://127.0.0.1:$_port$_path" 2>/dev/null); _rc=$?
+  fi
+  _code=${_out%% *}; _secs=${_out##* }
+  case "$_code" in ''|*[!0-9]*) _code=0;; esac
+  _elapsed=$(awk -v s="$_secs" 'BEGIN{printf "%d", s*1000}' 2>/dev/null)
+  [ -n "$_elapsed" ] || _elapsed=0
+  if [ $_rc -ne 0 ]; then
+    rm -f "$_body_file"
+    err "控制器 127.0.0.1:$_port 不通（curl 退出码 $_rc），测速失败" 3
+  fi
+  _result=null
+  if [ -s "$_body_file" ] && [ "$(wc -c < "$_body_file")" -lt 200000 ]; then
+    _raw=$(cat "$_body_file")
+    case "$_raw" in '{'*'}') _result="$_raw" ;; esac
+  fi
+  rm -f "$_body_file"
+  if [ "$_code" = "200" ] || [ "$_code" = "204" ]; then
+    echo "{\"ok\":true,\"kind\":\"$_kind\",\"http\":$_code,\"elapsedMs\":$_elapsed,\"result\":$_result}"
+  else
+    _msg="控制器返回 HTTP $_code"
+    [ "$_code" = "401" ] && _msg="控制器认证失败（HTTP 401，secret 不匹配）"
+    [ "$_code" = "404" ] && _msg="没找到这个订阅/策略组（HTTP 404），先应用并热重载再测"
+    echo "{\"ok\":false,\"error\":\"测速失败：$_msg\",\"kind\":\"$_kind\",\"http\":$_code,\"elapsedMs\":$_elapsed,\"result\":$_result}"
+    exit 6
+  fi
+}
+
+
 case "$1" in
   status) cmd_status ;;
   get-state) cmd_get_state ;;
@@ -536,5 +746,13 @@ case "$1" in
   rollback) cmd_rollback "$2" ;;
   reload) cmd_reload ;;
   restart) cmd_restart ;;
+  sublink-status) cmd_sublink_status ;;
+  sublink-install) cmd_sublink_install ;;
+  sublink-start) cmd_sublink_start ;;
+  sublink-stop) cmd_sublink_stop ;;
+  sublink-restart) cmd_sublink_restart ;;
+  sublink-log) cmd_sublink_log ;;
+  sublink-autostart) cmd_sublink_autostart "$2" ;;
+  speedtest) cmd_speedtest "$2" "$3" ;;
   *) err "未知子命令: $1" 2 ;;
 esac
