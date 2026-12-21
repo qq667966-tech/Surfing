@@ -1,5 +1,330 @@
-<html>
-    <script language="javascript" type="text/javascript">
-        window.location.href="http://127.0.0.1:9090/ui"; 
-    </script>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Surfing 控制面板</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--text:#17202a;--muted:#687482;--line:#dde3e8;--accent:#0b76d1;--danger:#c0392b;--ok:#1e8449}
+@media(prefers-color-scheme:dark){:root{--bg:#101418;--card:#1a2129;--text:#e8edf2;--muted:#9aa7b4;--line:#2c3642;--accent:#3d9be9}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;padding:12px 12px 40px}
+h1{font-size:20px;margin:4px 0 2px}h2{font-size:16px;margin:0 0 10px}.sub{color:var(--muted);font-size:13px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:14px}.kv b{font-weight:500;color:var(--muted)}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font-size:14px;margin:4px 0 8px}
+label{font-size:13px;color:var(--muted)}
+button{border:0;border-radius:9px;padding:9px 14px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button.danger{background:var(--danger)}button.small{padding:5px 10px;font-size:13px}
+.item{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.item .title{font-weight:600;word-break:break-all}.meta{color:var(--muted);font-size:13px;word-break:break-all}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--muted)}
+.badge.on{color:var(--ok);border-color:var(--ok)}
+#msg{position:sticky;bottom:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:none;white-space:pre-wrap;word-break:break-all}
+a{color:var(--accent)} .warn{color:var(--danger)}
+</style>
+</head>
+<body>
+<h1>Surfing 控制面板</h1>
+<div class="sub">模块 WebUI · 补 App / zashboard 没有的配置管理</div>
+<div id="nobridge" class="card" style="display:none">
+  <h2>未检测到管理器桥</h2>
+  <p class="meta">请在 SukiSU Nova / KernelSU / APatch 的模块页打开本面板。也可以直接打开原面板：<a href="http://127.0.0.1:9090/ui">http://127.0.0.1:9090/ui</a></p>
+</div>
+
+<section class="card"><h2>状态</h2><div class="kv" id="status"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="btn-refresh" class="ghost">刷新</button>
+    <button id="btn-restart" class="ghost">重启服务</button>
+    <a href="http://127.0.0.1:9090/ui"><button class="ghost" type="button">打开 zashboard</button></a>
+  </div>
+</section>
+
+<section class="card"><h2>7890 共享用户</h2>
+  <div id="users"></div>
+  <label>用户名（字母/数字/_/-）</label><input id="u-name" autocomplete="off">
+  <label>密码（留空自动生成）</label><input id="u-pass" autocomplete="off">
+  <label>节点分配</label>
+  <select id="u-mode">
+    <option value="fixed">每人固定随机节点（按用户名哈希）</option>
+    <option value="round">轮流换节点</option>
+    <option value="group">指定策略组</option>
+  </select>
+  <label>指定策略组名（仅上面选“指定策略组”时填）</label><input id="u-group" autocomplete="off">
+  <button id="btn-add-user">添加用户</button>
+  <p class="meta">别人连接时填本机局域网 IP + 7890，再填各自用户名密码。固定随机 = 同一人始终同一节点、不同人自动分散。</p>
+</section>
+
+<section class="card"><h2>自定义规则链接</h2>
+  <div id="rules"></div>
+  <label>名称（字母/数字/_/-）</label><input id="r-name" autocomplete="off">
+  <label>规则链接 URL</label><input id="r-url" autocomplete="off" placeholder="https://...">
+  <div class="row">
+    <div class="grow"><label>behavior</label><select id="r-behavior"><option>domain</option><option>ipcidr</option><option>classical</option></select></div>
+    <div class="grow"><label>format</label><select id="r-format"><option>mrs</option><option>yaml</option><option>text</option></select></div>
+    <div class="grow"><label>更新间隔（秒）</label><input id="r-interval" type="number" value="86400" min="60"></div>
+  </div>
+  <label>目标策略组</label><input id="r-target" autocomplete="off" placeholder="如 节点选择 / DIRECT / REJECT">
+  <button id="btn-add-rule">添加规则链接</button>
+</section>
+
+<section class="card"><h2>安全</h2>
+  <label>面板 secret（external-controller，留空 = 无密码）</label>
+  <input id="secret" autocomplete="off">
+  <div class="row">
+    <button id="btn-gen-secret" class="ghost small">一键生成</button>
+    <button id="btn-clear-secret" class="ghost small">清除</button>
+  </div>
+  <label style="display:block;margin-top:10px"><input type="checkbox" id="allow-lan" style="width:auto"> allow-lan（允许局域网使用 7890 / 访问面板）</label>
+  <p class="meta warn">开 allow-lan 又不设 secret 时，同 WiFi/热点的人能打开 9090 面板改你的配置。</p>
+</section>
+
+<section class="card"><h2>应用与备份</h2>
+  <div class="row">
+    <button id="btn-apply">应用全部改动</button>
+    <button id="btn-backup" class="ghost">立即备份配置</button>
+  </div>
+  <p class="meta">应用前自动备份，校验失败不写入。改动以标记块合并进 config.yaml，重复应用不会叠加；状态存在 /data/adb/box_bll/webui/，模块升级不丢。</p>
+  <div id="backups"></div>
+</section>
+<div id="msg"></div>
+
+<script>
+"use strict";
+const BACKEND = "/data/adb/box_bll/scripts/box.webui";
+let status = {}, state = {users:[], rules:[], secret:"", allowLan:true};
+let editRule = -1;
+
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function el(tag, cls, text){const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e;}
+function msg(t){const m=document.getElementById("msg"); m.style.display="block"; m.textContent=t;
+  if(window.ksu && typeof window.ksu.toast==="function"){try{window.ksu.toast(String(t).slice(0,80));}catch(e){}}}
+function b64(str){const bytes=new TextEncoder().encode(str); let bin="";
+  for(let i=0;i<bytes.length;i+=8192) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  return btoa(bin);}
+function genPassword(n){const cs="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const a=new Uint32Array(n||16); crypto.getRandomValues(a);
+  return Array.from(a,x=>cs[x%cs.length]).join("");}
+
+// ---- Bridge: SukiSU Nova / KernelSU callback form + Promise fallback ----
+function exec(cmd){
+  return new Promise((resolve,reject)=>{
+    if(!window.ksu || typeof window.ksu.exec!=="function") return reject(new Error("无管理器桥"));
+    let settled=false;
+    const done=(errno,stdout,stderr)=>{ if(settled)return; settled=true;
+      resolve({errno:Number(errno)||0, stdout:String(stdout||""), stderr:String(stderr||"")}); };
+    const cb="__surfing_cb_"+Date.now()+"_"+Math.floor(Math.random()*1e9);
+    window[cb]=(errno,stdout,stderr)=>{ delete window[cb]; done(errno,stdout,stderr); };
+    setTimeout(()=>{ if(!settled){delete window[cb]; reject(new Error("命令超时: "+cmd));} },60000);
+    try{
+      const r=window.ksu.exec(cmd, JSON.stringify({}), cb);
+      if(r && typeof r.then==="function")
+        r.then(v=>{delete window[cb]; done(v&&v.errno, v&&v.stdout, v&&v.stderr);})
+         .catch(e=>{delete window[cb]; if(!settled){settled=true;reject(e);}});
+    }catch(e1){
+      try{
+        const r=window.ksu.exec(cmd);
+        if(r && typeof r.then==="function")
+          r.then(v=>done(v&&v.errno, v&&v.stdout, v&&v.stderr)).catch(reject);
+        else reject(e1);
+      }catch(e2){ reject(e2); }
+    }
+  });
+}
+async function backend(args){
+  const r=await exec("sh "+BACKEND+" "+args);
+  let data=null; try{ data=JSON.parse(r.stdout.trim().split("\n").pop()); }catch(e){}
+  if(r.errno!==0 || (data && data.ok===false))
+    throw new Error((data&&data.error)||r.stderr||r.stdout||("退出码 "+r.errno));
+  return data;
+}
+
+// ---- Rendering (textContent only for external strings) ----
+function renderStatus(){
+  const s=status, box=document.getElementById("status"); box.textContent="";
+  const rows=[["服务",s.running?"运行中":"未运行/未知"],["代理方式",s.proxyMethod||"未知"],
+    ["代理模式",s.proxyMode||"未知"],["mixed 端口",s.mixedPort||"未知"],
+    ["控制器",s.controller||"未知"],["allow-lan",s.allowLan||"未知"],
+    ["secret",s.secretSet?"已设置":"未设置"],["模块版本",s.moduleVersion||"未知"],
+    ["内核版本",s.kernelVersion||"未知"],["局域网 IP",s.lanIp||"未探测到"]];
+  for(const [k,v] of rows){ box.appendChild(el("b",null,k)); box.appendChild(el("span",null,v)); }
+}
+const MODE_LABEL={fixed:"固定随机节点",round:"轮流换节点",group:"指定策略组"};
+function renderUsers(){
+  const box=document.getElementById("users"); box.textContent="";
+  if(!state.users.length) box.appendChild(el("p","meta","还没有共享用户。"));
+  state.users.forEach((u,i)=>{
+    const d=el("div","item"), t=el("div","title",u.name+" ");
+    const badge=el("span","badge"+(u.enabled?" on":""),u.enabled?"启用":"停用"); t.appendChild(badge);
+    d.appendChild(t);
+    d.appendChild(el("div","meta","分配："+(MODE_LABEL[u.mode]||u.mode)+(u.mode==="group"?"（"+u.group+"）":"")));
+    d.appendChild(el("div","meta","连接："+(status.lanIp||"手机局域网IP")+":"+(status.mixedPort||"7890")+"  用户名 "+u.name+"  密码 "+u.password));
+    const row=el("div","row");
+    const toggle=el("button","ghost small",u.enabled?"停用":"启用");
+    toggle.onclick=()=>{u.enabled=!u.enabled; renderUsers();};
+    const del=el("button","danger small","删除");
+    del.onclick=()=>{state.users.splice(i,1); renderUsers();};
+    row.appendChild(toggle); row.appendChild(del); d.appendChild(row);
+    box.appendChild(d);
+  });
+}
+function renderRules(){
+  const box=document.getElementById("rules"); box.textContent="";
+  if(!state.rules.length) box.appendChild(el("p","meta","还没有自定义规则链接。"));
+  state.rules.forEach((r,i)=>{
+    const d=el("div","item"), t=el("div","title",r.name+" ");
+    t.appendChild(el("span","badge"+(r.enabled?" on":""),r.enabled?"启用":"停用"));
+    d.appendChild(t);
+    d.appendChild(el("div","meta",r.url));
+    d.appendChild(el("div","meta",r.behavior+" / "+r.format+" / "+r.interval+"s → "+r.target));
+    const row=el("div","row");
+    const toggle=el("button","ghost small",r.enabled?"停用":"启用");
+    toggle.onclick=()=>{r.enabled=!r.enabled; renderRules();};
+    const edit=el("button","ghost small","编辑");
+    edit.onclick=()=>{editRule=i;
+      document.getElementById("r-name").value=r.name; document.getElementById("r-url").value=r.url;
+      document.getElementById("r-behavior").value=r.behavior; document.getElementById("r-format").value=r.format;
+      document.getElementById("r-interval").value=r.interval; document.getElementById("r-target").value=r.target;
+      document.getElementById("btn-add-rule").textContent="保存规则链接";};
+    const del=el("button","danger small","删除");
+    del.onclick=()=>{state.rules.splice(i,1); renderRules();};
+    row.appendChild(toggle); row.appendChild(edit); row.appendChild(del); d.appendChild(row);
+    box.appendChild(d);
+  });
+}
+async function renderBackups(){
+  const box=document.getElementById("backups"); box.textContent="";
+  try{
+    const data=await backend("list-backups");
+    (data.backups||[]).forEach(name=>{
+      if(!/^[A-Za-z0-9._-]+$/.test(name)) return;
+      const row=el("div","row"); row.appendChild(el("span","meta grow",name));
+      const btn=el("button","ghost small","回滚到此备份");
+      btn.onclick=async()=>{ try{ await backend("rollback "+name); msg("已回滚到 "+name+"，重启服务后生效"); refresh(); }
+        catch(e){ msg("回滚失败："+e.message); } };
+      row.appendChild(btn); box.appendChild(row);
+    });
+  }catch(e){ box.appendChild(el("p","meta","备份列表读取失败："+e.message)); }
+}
+
+// ---- Fragment generation (merged into config.yaml by backend) ----
+const q=s=>JSON.stringify(String(s));
+function buildPayload(){
+  const users=state.users.filter(u=>u.enabled);
+  const rules=state.rules.filter(r=>r.enabled);
+  let auth="", groups="", providers="", ruleLines="";
+  if(users.length){
+    auth="# >>> SurfingWebUI:auth\nauthentication:\n"
+      +users.map(u=>"  - "+q(u.name+":"+u.password)).join("\n")
+      +"\nskip-auth-prefixes:\n  - 127.0.0.1/8\n# <<< SurfingWebUI:auth\n";
+  }
+  const needFixed=users.some(u=>u.mode==="fixed"), needRound=users.some(u=>u.mode==="round");
+  if(needFixed||needRound){
+    const prov=(status.providers&&status.providers.length)?status.providers:null;
+    if(!prov) throw new Error("没探测到 proxy-providers，无法建随机分配组；请先确认订阅已填好再刷新状态");
+    const use="    use:\n"+prov.map(p=>"      - "+q(p)).join("\n")+"\n";
+    groups="  # >>> SurfingWebUI:groups\n";
+    if(needFixed) groups+="  - name: "+q("SurfingWebUI-固定随机")+"\n    type: load-balance\n    strategy: consistent-hashing\n    hash-key: in-user\n"+use
+      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true\n";
+    if(needRound) groups+="  - name: "+q("SurfingWebUI-轮流")+"\n    type: load-balance\n    strategy: round-robin\n"+use
+      +"    url: https://www.gstatic.com/generate_204\n    interval: 300\n    lazy: true\n";
+    groups+="  # <<< SurfingWebUI:groups\n";
+  }
+  if(rules.length){
+    providers="  # >>> SurfingWebUI:providers\n"+rules.map(r=>
+      "  "+r.name+":\n    type: http\n    behavior: "+r.behavior+"\n    format: "+r.format
+      +"\n    url: "+q(r.url)+"\n    path: "+q("./ruleset/surfing-webui-"+r.name+"."+(r.format==="mrs"?"mrs":r.format))
+      +"\n    interval: "+Number(r.interval)).join("\n")+"\n  # <<< SurfingWebUI:providers\n";
+  }
+  const lines=[];
+  users.forEach(u=>{
+    const target=u.mode==="fixed"?"SurfingWebUI-固定随机":u.mode==="round"?"SurfingWebUI-轮流":u.group;
+    lines.push("  - "+q("IN-USER,"+u.name+","+target));
+  });
+  rules.forEach(r=>lines.push("  - "+q("RULE-SET,"+r.name+","+r.target)));
+  if(lines.length) ruleLines="  # >>> SurfingWebUI:rules\n"+lines.join("\n")+"\n  # <<< SurfingWebUI:rules\n";
+  const settings="secret="+state.secret+"\nallow_lan="+(state.allowLan?"true":"false")+"\n";
+  return "===STATE===\n"+JSON.stringify(state)+"\n===AUTH===\n"+auth
+    +"===GROUPS===\n"+groups+"===PROVIDERS===\n"+providers
+    +"===RULES===\n"+ruleLines+"===SETTINGS===\n"+settings;
+}
+
+// ---- Actions ----
+async function refresh(){
+  status=await backend("status"); renderStatus(); renderUsers(); renderBackups();
+}
+async function init(){
+  if(!window.ksu || typeof window.ksu.exec!=="function"){
+    document.getElementById("nobridge").style.display="block"; return;
+  }
+  try{
+    if(typeof window.ksu.moduleInfo==="function"){
+      try{ const info=JSON.parse(window.ksu.moduleInfo()); if(info&&info.version) status.moduleVersion=info.version; }catch(e){}
+    }
+    const saved=await backend("get-state");
+    if(saved && Array.isArray(saved.users)) state=saved;
+    document.getElementById("secret").value=state.secret||"";
+    document.getElementById("allow-lan").checked=state.allowLan!==false;
+    await refresh(); renderRules();
+    const firstGroup=(status.groups||[])[0];
+    if(firstGroup && !document.getElementById("r-target").value)
+      document.getElementById("r-target").value=firstGroup;
+  }catch(e){ msg("初始化失败："+e.message); }
+}
+document.getElementById("btn-refresh").onclick=()=>refresh().catch(e=>msg(e.message));
+document.getElementById("btn-restart").onclick=async()=>{
+  try{ await backend("restart"); msg("服务已重启"); setTimeout(()=>refresh().catch(()=>{}),1500); }
+  catch(e){ msg("重启失败："+e.message); } };
+document.getElementById("btn-add-user").onclick=()=>{
+  const name=document.getElementById("u-name").value.trim();
+  let pass=document.getElementById("u-pass").value.trim();
+  const mode=document.getElementById("u-mode").value;
+  const group=document.getElementById("u-group").value.trim();
+  if(!/^[A-Za-z0-9_-]{1,32}$/.test(name)) return msg("用户名只能用字母、数字、_、-");
+  if(state.users.some(u=>u.name===name)) return msg("用户名已存在");
+  if(pass && /[\s:"'\\]/.test(pass)) return msg("密码不能含空格、冒号、引号、反斜杠");
+  if(!pass) pass=genPassword(16);
+  if(mode==="group" && (!group || group.includes(","))) return msg("请填写指定策略组名（不能含逗号）");
+  state.users.push({name,password:pass,mode,group,enabled:true});
+  document.getElementById("u-name").value=""; document.getElementById("u-pass").value="";
+  renderUsers(); msg("已添加用户 "+name+"，点“应用全部改动”后生效");
+};
+document.getElementById("btn-add-rule").onclick=()=>{
+  const r={name:document.getElementById("r-name").value.trim(),
+    url:document.getElementById("r-url").value.trim(),
+    behavior:document.getElementById("r-behavior").value,
+    format:document.getElementById("r-format").value,
+    interval:Math.max(60,Number(document.getElementById("r-interval").value)||86400),
+    target:document.getElementById("r-target").value.trim(), enabled:true};
+  if(!/^[A-Za-z0-9_-]{1,48}$/.test(r.name)) return msg("规则名只能用字母、数字、_、-");
+  if(!/^https?:\/\/[^\s"']+$/.test(r.url)) return msg("规则链接必须是 http/https 且不含空格引号");
+  if(!r.target || r.target.includes(",")) return msg("请填写目标策略组（不能含逗号）");
+  if(state.rules.some((x,i)=>x.name===r.name && i!==editRule)) return msg("规则名已存在");
+  if(editRule>=0){ r.enabled=state.rules[editRule].enabled; state.rules[editRule]=r; editRule=-1;
+    document.getElementById("btn-add-rule").textContent="添加规则链接"; }
+  else state.rules.push(r);
+  renderRules(); msg("已保存规则链接 "+r.name+"，点“应用全部改动”后生效");
+};
+document.getElementById("btn-gen-secret").onclick=()=>{
+  document.getElementById("secret").value=genPassword(24); };
+document.getElementById("btn-clear-secret").onclick=()=>{
+  document.getElementById("secret").value=""; };
+document.getElementById("btn-backup").onclick=async()=>{
+  try{ const d=await backend("backup"); msg("已备份："+d.backup); renderBackups(); }
+  catch(e){ msg("备份失败："+e.message); } };
+document.getElementById("btn-apply").onclick=async()=>{
+  state.secret=document.getElementById("secret").value.trim();
+  state.allowLan=document.getElementById("allow-lan").checked;
+  if(!/^[A-Za-z0-9._-]*$/.test(state.secret)) return msg("secret 只能用字母、数字、.、_、-");
+  try{
+    const payload=buildPayload();
+    const d=await backend("apply "+b64(payload));
+    msg("应用成功（备份 "+d.backup+"）。重启服务后生效，secret 改动后 zashboard 需重新填。");
+    refresh();
+  }catch(e){ msg("应用失败："+e.message); }
+};
+init();
+</script>
+</body>
 </html>
