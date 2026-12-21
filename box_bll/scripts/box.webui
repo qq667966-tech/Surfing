@@ -15,7 +15,9 @@ BACKUP_DIR="$STATE_DIR/backups"
 MODULE_PROP="${SURFING_MODULE_PROP:-/data/adb/modules/Surfing/module.prop}"
 SERVICE="${SURFING_SERVICE:-$BOX_PATH/scripts/box.service}"
 CLASH_BIN="${SURFING_CLASH_BIN:-$BOX_PATH/bin/clash}"
+CURL_BIN="${SURFING_CURL_BIN:-}"
 PID_FILE="${SURFING_PID_FILE:-$BOX_PATH/run/clash.pid}"
+LAST_RELOAD_FILE="$STATE_DIR/last-reload.json"
 
 err() { echo "{\"ok\":false,\"error\":\"$1\"}"; exit "${2:-1}"; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
@@ -72,12 +74,119 @@ json_list() { # stdin lines -> JSON array of strings
   printf ']'
 }
 
+service_running() {
+  [ -f "$PID_FILE" ] || return 1
+  _pid=$(cat "$PID_FILE" 2>/dev/null)
+  case "$_pid" in ''|*[!0-9]*) return 1;; esac
+  kill -0 "$_pid" 2>/dev/null
+}
+
+# --- Hot reload via mihomo external-controller ---
+# PUT /configs?force=true {"path":"<abs config>"} -> 204.
+# The running core still uses the secret from before a config rewrite, so
+# callers pass the pre-write secret as $1; $2 is an optional fallback secret
+# retried once on HTTP 401 (e.g. core restarted after a subscription
+# overwrite). Secrets are only sent in the Authorization header, never
+# logged or echoed. Sets RELOAD_JSON; returns 0 only on HTTP 204.
+curl_bin() {
+  if [ -n "$CURL_BIN" ]; then echo "$CURL_BIN"
+  elif [ -x "$BOX_PATH/bin/curl" ]; then echo "$BOX_PATH/bin/curl"
+  else command -v curl 2>/dev/null; fi
+}
+reload_attempt() { # $1=secret $2=port $3=curl -> echoes http code, rc=curl rc
+  _body="{\"path\":\"$(json_escape "$CONFIG_ABS")\"}"
+  if [ -n "$1" ]; then
+    "$3" -sS -m 5 -o /dev/null -w '%{http_code}' -X PUT \
+      -H 'Content-Type: application/json' \
+      -H "Authorization: Bearer $1" \
+      --data "$_body" "http://127.0.0.1:$2/configs?force=true" 2>/dev/null
+  else
+    "$3" -sS -m 5 -o /dev/null -w '%{http_code}' -X PUT \
+      -H 'Content-Type: application/json' \
+      --data "$_body" "http://127.0.0.1:$2/configs?force=true" 2>/dev/null
+  fi
+}
+record_reload() { # $1=status $2=code $3=reason
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  printf '{"time":"%s","status":"%s","code":"%s","reason":"%s"}\n' \
+    "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$2" "$(json_escape "$3")" \
+    > "$LAST_RELOAD_FILE.tmp" 2>/dev/null \
+    && mv "$LAST_RELOAD_FILE.tmp" "$LAST_RELOAD_FILE" 2>/dev/null
+}
+do_reload() { # $1=primary secret $2=fallback secret (optional)
+  if [ -n "$SURFING_SKIP_RELOAD" ]; then
+    RELOAD_JSON='{"status":"skipped"}'; return 1
+  fi
+  if ! service_running; then
+    RELOAD_JSON='{"status":"skipped-not-running","reason":"服务未运行"}'
+    record_reload "skipped-not-running" "" "服务未运行"
+    return 1
+  fi
+  _ctl=$(cfg_get external-controller)
+  _port=${_ctl##*:}
+  case "$_port" in ''|*[!0-9]*)
+    RELOAD_JSON='{"status":"failed","code":"no-controller","reason":"external-controller 未配置或端口不合法"}'
+    record_reload "failed" "no-controller" "external-controller 未配置或端口不合法"
+    return 1;;
+  esac
+  _curl=$(curl_bin)
+  if [ -z "$_curl" ] || [ ! -x "$_curl" ]; then
+    RELOAD_JSON='{"status":"failed","code":"no-curl","reason":"curl 不可用"}'
+    record_reload "failed" "no-curl" "curl 不可用"
+    return 1
+  fi
+  case "$CONFIG" in
+    /*) CONFIG_ABS="$CONFIG" ;;
+    *) CONFIG_ABS="$(pwd)/$CONFIG" ;;
+  esac
+  _code=$(reload_attempt "$1" "$_port" "$_curl"); _rc=$?
+  if [ $_rc -eq 0 ] && [ "$_code" = "401" ] && [ -n "$2" ] && [ "$2" != "$1" ]; then
+    _code=$(reload_attempt "$2" "$_port" "$_curl"); _rc=$?
+  fi
+  if [ $_rc -ne 0 ]; then
+    RELOAD_JSON="{\"status\":\"failed\",\"code\":\"connect\",\"reason\":\"控制器 127.0.0.1:$_port 不通（curl 退出码 $_rc）\"}"
+    record_reload "failed" "connect" "控制器 127.0.0.1:$_port 不通"
+    return 1
+  fi
+  if [ "$_code" = "204" ]; then
+    RELOAD_JSON='{"status":"ok"}'
+    record_reload "ok" "" ""
+    return 0
+  fi
+  _reason="控制器返回 HTTP $_code"
+  [ "$_code" = "401" ] && _reason="控制器认证失败（HTTP 401，secret 不匹配）"
+  RELOAD_JSON="{\"status\":\"failed\",\"code\":\"http-$_code\",\"reason\":\"$_reason\"}"
+  record_reload "failed" "http-$_code" "$_reason"
+  return 1
+}
+# Auto reload after a config write; never fails the caller. $1/$2 = secrets.
+auto_reload() {
+  if do_reload "$1" "$2"; then
+    global_log "hot reload ok"
+  else
+    case "$RELOAD_JSON" in
+      *'"failed"'*) global_log "hot reload failed: $RELOAD_JSON (config kept, restart service to apply)" ;;
+    esac
+  fi
+  echo "$RELOAD_JSON"
+}
+
+cmd_reload() {
+  [ -f "$CONFIG" ] || err "config.yaml 不存在" 2
+  _fallback=""
+  [ -f "$PAYLOAD_DIR/settings" ] && _fallback=$(setting_get secret "$PAYLOAD_DIR/settings")
+  if do_reload "$(cfg_get secret)" "$_fallback"; then
+    echo "{\"ok\":true,\"reload\":$RELOAD_JSON}"
+  else
+    _reason=$(printf '%s' "$RELOAD_JSON" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')
+    echo "{\"ok\":false,\"error\":\"热重载失败：${_reason:-未知原因}\",\"reload\":$RELOAD_JSON}"
+    exit 6
+  fi
+}
+
 cmd_status() {
   running=false
-  if [ -f "$PID_FILE" ]; then
-    pid=$(cat "$PID_FILE" 2>/dev/null)
-    case "$pid" in ''|*[!0-9]*) ;; *) kill -0 "$pid" 2>/dev/null && running=true;; esac
-  fi
+  service_running && running=true
   secret=$(cfg_get secret)
   [ -n "$secret" ] && secret_set=true || secret_set=false
   version=$(sed -n 's/^version=//p' "$MODULE_PROP" 2>/dev/null | head -n 1)
@@ -89,7 +198,12 @@ cmd_status() {
   gr_payload=false; [ -f "$PAYLOAD_DIR/rules" ] && gr_payload=true
   gr_markers=false
   grep -q '# >>> SurfingWebUI:' "$CONFIG" 2>/dev/null && gr_markers=true
-  printf '{"ok":true,"running":%s,"proxyMethod":"%s","proxyMode":"%s","mixedPort":"%s","controller":"%s","allowLan":"%s","secretSet":%s,"moduleVersion":"%s","kernelVersion":"%s","lanIp":"%s","groups":%s,"providers":%s,"config":{"mode":"%s","logLevel":"%s","ipv6":"%s","tcpConcurrent":"%s","unifiedDelay":"%s","sniffer":"%s","tunEnable":"%s","tunStack":"%s","dnsMode":"%s"},"globalRules":{"state":%s,"payload":%s,"markers":%s}}\n' \
+  last_reload=null
+  if [ -f "$LAST_RELOAD_FILE" ]; then
+    _lr=$(cat "$LAST_RELOAD_FILE" 2>/dev/null)
+    case "$_lr" in '{'*'}') last_reload="$_lr";; esac
+  fi
+  printf '{"ok":true,"running":%s,"proxyMethod":"%s","proxyMode":"%s","mixedPort":"%s","controller":"%s","allowLan":"%s","secretSet":%s,"moduleVersion":"%s","kernelVersion":"%s","lanIp":"%s","groups":%s,"providers":%s,"config":{"mode":"%s","logLevel":"%s","ipv6":"%s","tcpConcurrent":"%s","unifiedDelay":"%s","sniffer":"%s","tunEnable":"%s","tunStack":"%s","dnsMode":"%s"},"globalRules":{"state":%s,"payload":%s,"markers":%s},"lastReload":%s}\n' \
     "$running" "$(json_escape "$(box_get proxy_method)")" "$(json_escape "$(box_get proxy_mode)")" \
     "$(json_escape "$(cfg_get mixed-port)")" "$(json_escape "$(cfg_get external-controller)")" \
     "$(json_escape "$(cfg_get allow-lan)")" "$secret_set" "$(json_escape "$version")" \
@@ -100,7 +214,7 @@ cmd_status() {
     "$(json_escape "$(cfg_get unified-delay)")" "$(json_escape "$(cfg_nested_get sniffer enable)")" \
     "$(json_escape "$(cfg_nested_get tun enable)")" "$(json_escape "$(cfg_nested_get tun stack)")" \
     "$(json_escape "$(cfg_nested_get dns enhanced-mode)")" \
-    "$gr_state" "$gr_payload" "$gr_markers"
+    "$gr_state" "$gr_payload" "$gr_markers" "$last_reload"
 }
 
 cmd_get_state() {
@@ -134,9 +248,11 @@ cmd_rollback() {
   name="$1"
   case "$name" in ''|*/*|*..*) err "备份名不合法" 2;; esac
   [ -f "$BACKUP_DIR/$name" ] || err "备份不存在" 2
+  _old_secret=$(cfg_get secret)
   do_backup >/dev/null || err "回滚前备份失败" 3
   cp "$BACKUP_DIR/$name" "$CONFIG.tmp.$$" && mv "$CONFIG.tmp.$$" "$CONFIG" || err "回滚失败" 3
-  echo '{"ok":true}'
+  _reload=$(auto_reload "$_old_secret" "$(cfg_get secret)")
+  echo "{\"ok\":true,\"reload\":$_reload}"
 }
 
 # Remove all SurfingWebUI marker blocks from $1 -> stdout
@@ -330,6 +446,8 @@ cmd_apply() {
     /^===[A-Z]+===$/ { name=substr($0,4,length($0)-6); next }
     name!="" { print > (dir "/" tolower(name)) }
   ' "$work/payload"
+  # Running core still authenticates with the pre-write secret.
+  _old_secret=$(cfg_get secret)
   result=$(merge_payload "$work" 2>"$work/merge.err"); rc=$?
   if [ $rc -ne 0 ]; then
     err "$(json_escape "$(cat "$work/merge.err")")" $rc
@@ -338,8 +456,10 @@ cmd_apply() {
   chmod 600 "$STATE_FILE" 2>/dev/null
   save_payload "$work" || err "保存全局规则载荷失败" 3
   case "$result" in
-    applied\ *) echo "{\"ok\":true,\"backup\":\"${result#applied }\"}" ;;
-    *) echo '{"ok":true,"backup":"","unchanged":true}' ;;
+    applied\ *)
+      _reload=$(auto_reload "$_old_secret" "$(setting_get secret "$work/settings")")
+      echo "{\"ok\":true,\"backup\":\"${result#applied }\",\"reload\":$_reload}" ;;
+    *) echo '{"ok":true,"backup":"","unchanged":true,"reload":{"status":"skipped-unchanged"}}' ;;
   esac
 }
 
@@ -373,6 +493,7 @@ cmd_apply_state() {
   fi
   trap 'rmdir "$STATE_DIR/.apply-state.lock" 2>/dev/null' EXIT INT TERM
   err_file="$STATE_DIR/.apply-state.err.$$"
+  _file_secret=$(cfg_get secret)
   result=$(merge_payload "$PAYLOAD_DIR" 2>"$err_file"); rc=$?
   if [ $rc -ne 0 ]; then
     msg=$(cat "$err_file" 2>/dev/null); rm -f "$err_file"
@@ -383,15 +504,20 @@ cmd_apply_state() {
   case "$result" in
     applied\ *)
       global_log "apply-state re-applied global rules (backup ${result#applied })"
-      echo "{\"ok\":true,\"applied\":true,\"backup\":\"${result#applied }\"}" ;;
+      # Core may still run the panel secret from before the overwrite
+      # (payload secret), or the overwritten file's secret if it restarted
+      # since; try payload first, fall back on 401.
+      _reload=$(auto_reload "$(setting_get secret "$PAYLOAD_DIR/settings")" "$_file_secret")
+      echo "{\"ok\":true,\"applied\":true,\"backup\":\"${result#applied }\",\"reload\":$_reload}" ;;
     *)
-      echo '{"ok":true,"applied":false,"reason":"already-applied"}' ;;
+      echo '{"ok":true,"applied":false,"reason":"already-applied","reload":{"status":"skipped-unchanged"}}' ;;
   esac
 }
 
 cmd_restart() {
   # Global rules first, then restart so the core loads the merged config.
-  gr=$(cmd_apply_state 2>/dev/null) || gr='{"ok":false}'
+  # No hot reload here: the restart itself loads the new config.
+  gr=$(SURFING_SKIP_RELOAD=1 cmd_apply_state 2>/dev/null) || gr='{"ok":false}'
   if [ -x "$SERVICE" ]; then
     "$SERVICE" restart >/dev/null 2>&1 || { "$SERVICE" stop >/dev/null 2>&1; "$SERVICE" start >/dev/null 2>&1; }
     echo "{\"ok\":true,\"globalRules\":$gr}"
@@ -408,6 +534,7 @@ case "$1" in
   backup) cmd_backup ;;
   list-backups) cmd_list_backups ;;
   rollback) cmd_rollback "$2" ;;
+  reload) cmd_reload ;;
   restart) cmd_restart ;;
   *) err "未知子命令: $1" 2 ;;
 esac
