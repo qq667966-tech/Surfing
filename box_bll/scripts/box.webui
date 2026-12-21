@@ -1,0 +1,214 @@
+#!/system/bin/sh
+# Surfing WebUI backend. Called by webroot/index.html via ksu.exec.
+# State lives in $BOX_PATH/webui/ so module upgrades that replace
+# scripts/config do not wipe panel state or backups.
+# Env overrides exist for local testing only; defaults are device paths.
+
+BOX_PATH="${SURFING_BOX_PATH:-/data/adb/box_bll}"
+CONFIG="${SURFING_CONFIG:-$BOX_PATH/clash/config.yaml}"
+BOX_CONFIG="${SURFING_BOX_CONFIG:-$BOX_PATH/scripts/box.config}"
+STATE_DIR="${SURFING_STATE_DIR:-$BOX_PATH/webui}"
+STATE_FILE="$STATE_DIR/state.json"
+BACKUP_DIR="$STATE_DIR/backups"
+MODULE_PROP="${SURFING_MODULE_PROP:-/data/adb/modules/Surfing/module.prop}"
+SERVICE="${SURFING_SERVICE:-$BOX_PATH/scripts/box.service}"
+CLASH_BIN="${SURFING_CLASH_BIN:-$BOX_PATH/bin/clash}"
+PID_FILE="${SURFING_PID_FILE:-$BOX_PATH/run/clash.pid}"
+
+err() { echo "{\"ok\":false,\"error\":\"$1\"}"; exit "${2:-1}"; }
+json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
+cfg_get() { # top-level scalar from config.yaml
+  [ -f "$CONFIG" ] || return 0
+  sed -n "s/^$1:[[:space:]]*//p" "$CONFIG" | head -n 1 | sed 's/[[:space:]]*#.*$//; s/^"//; s/"$//; s/^'\''//; s/'\''$//'
+}
+box_get() {
+  [ -f "$BOX_CONFIG" ] || return 0
+  sed -n "s/^$1=//p" "$BOX_CONFIG" | head -n 1 | sed 's/^"//; s/"$//'
+}
+lan_ip() {
+  ip -4 addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*\(wlan\|ap\|swlan\|softap\)[0-9]*$/\1/p' | head -n 1
+}
+group_names() {
+  [ -f "$CONFIG" ] || return 0
+  awk '/^proxy-groups:/{f=1;next} /^[^ #]/{f=0} f && /name:/{sub(/.*name:[[:space:]]*/,""); gsub(/"/,""); print}' "$CONFIG" | head -n 50
+}
+provider_names() {
+  [ -f "$CONFIG" ] || return 0
+  # Provider keys may be quoted and non-ASCII, e.g. "1.主要地址":
+  awk '/^proxy-providers:/{f=1;next} /^[^ #]/{f=0} f && /^  [^ #]/{
+    line=$0; sub(/^  /,"",line)
+    if (line ~ /^"/) { sub(/^"/,"",line); sub(/".*/,"",line) }
+    else if (line ~ /^'\''/) { sub(/^'\''/,"",line); sub(/'\''.*/,"",line) }
+    else { sub(/:.*/,"",line); gsub(/[[:space:]]/,"",line) }
+    if (line != "") print line
+  }' "$CONFIG" | head -n 20
+}
+json_list() { # stdin lines -> JSON array of strings
+  printf '['; first=1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "$first" = 1 ] || printf ','
+    first=0; printf '"%s"' "$(json_escape "$line")"
+  done
+  printf ']'
+}
+
+cmd_status() {
+  running=false
+  if [ -f "$PID_FILE" ]; then
+    pid=$(cat "$PID_FILE" 2>/dev/null)
+    case "$pid" in ''|*[!0-9]*) ;; *) kill -0 "$pid" 2>/dev/null && running=true;; esac
+  fi
+  secret=$(cfg_get secret)
+  [ -n "$secret" ] && secret_set=true || secret_set=false
+  version=$(sed -n 's/^version=//p' "$MODULE_PROP" 2>/dev/null | head -n 1)
+  kernel=""
+  if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_KERNEL_VERSION" ]; then
+    kernel=$("$CLASH_BIN" -v 2>/dev/null | head -n 1)
+  fi
+  printf '{"ok":true,"running":%s,"proxyMethod":"%s","proxyMode":"%s","mixedPort":"%s","controller":"%s","allowLan":"%s","secretSet":%s,"moduleVersion":"%s","kernelVersion":"%s","lanIp":"%s","groups":%s,"providers":%s}\n' \
+    "$running" "$(json_escape "$(box_get proxy_method)")" "$(json_escape "$(box_get proxy_mode)")" \
+    "$(json_escape "$(cfg_get mixed-port)")" "$(json_escape "$(cfg_get external-controller)")" \
+    "$(json_escape "$(cfg_get allow-lan)")" "$secret_set" "$(json_escape "$version")" \
+    "$(json_escape "$kernel")" "$(json_escape "$(lan_ip)")" \
+    "$(group_names | json_list)" "$(provider_names | json_list)"
+}
+
+cmd_get_state() {
+  if [ -f "$STATE_FILE" ]; then cat "$STATE_FILE"; echo
+  else echo '{"users":[],"rules":[],"secret":"","allowLan":true}'; fi
+}
+
+do_backup() {
+  mkdir -p "$BACKUP_DIR" || return 1
+  _ts=$(date +%Y%m%d-%H%M%S)
+  _bk="config-$_ts.yaml"; _n=1
+  while [ -e "$BACKUP_DIR/$_bk" ]; do _n=$((_n+1)); _bk="config-$_ts-$_n.yaml"; done
+  cp "$CONFIG" "$BACKUP_DIR/$_bk" || return 1
+  echo "$_bk"
+}
+
+cmd_backup() {
+  [ -f "$CONFIG" ] || err "config.yaml 不存在" 2
+  name=$(do_backup) || err "备份失败" 3
+  echo "{\"ok\":true,\"backup\":\"$name\"}"
+}
+
+cmd_list_backups() {
+  mkdir -p "$BACKUP_DIR"
+  printf '{"ok":true,"backups":'
+  ls -1t "$BACKUP_DIR" 2>/dev/null | head -n 30 | json_list
+  printf '}\n'
+}
+
+cmd_rollback() {
+  name="$1"
+  case "$name" in ''|*/*|*..*) err "备份名不合法" 2;; esac
+  [ -f "$BACKUP_DIR/$name" ] || err "备份不存在" 2
+  do_backup >/dev/null || err "回滚前备份失败" 3
+  cp "$BACKUP_DIR/$name" "$CONFIG.tmp.$$" && mv "$CONFIG.tmp.$$" "$CONFIG" || err "回滚失败" 3
+  echo '{"ok":true}'
+}
+
+# Remove all SurfingWebUI marker blocks from $1 -> stdout
+strip_blocks() {
+  awk '/# >>> SurfingWebUI:/{skip=1;next} /# <<< SurfingWebUI:/{skip=0;next} !skip' "$1"
+}
+# Insert fragment file $3 right after top-level section line $2 in file $1.
+# If section missing, append section + fragment at end. Result -> $1.out
+insert_section() {
+  file="$1"; section="$2"; frag="$3"
+  [ -s "$frag" ] || { cp "$file" "$file.out"; return 0; }
+  if grep -q "^$section:" "$file"; then
+    awk -v sec="$section:" -v frag="$frag" '
+      BEGIN{done=0}
+      {print}
+      !done && index($0,sec)==1 { while((getline line < frag)>0) print line; done=1 }
+    ' "$file" > "$file.out"
+  else
+    cp "$file" "$file.out"
+    printf '\n%s:\n' "$section" >> "$file.out"
+    cat "$frag" >> "$file.out"
+  fi
+}
+
+cmd_apply() {
+  payload_b64="$1"
+  case "$payload_b64" in ''|*[!A-Za-z0-9+/=]*) err "载荷不合法" 2;; esac
+  [ -f "$CONFIG" ] || err "config.yaml 不存在" 2
+  mkdir -p "$STATE_DIR" "$BACKUP_DIR" || err "无法创建状态目录" 3
+  work="$STATE_DIR/.apply.$$"; mkdir -p "$work" || err "无法创建临时目录" 3
+  trap 'rm -rf "$work"' EXIT INT TERM
+  printf '%s' "$payload_b64" | base64 -d > "$work/payload" 2>/dev/null || err "载荷解码失败" 2
+  # Split payload into sections: ===STATE=== ===AUTH=== ===GROUPS===
+  # ===PROVIDERS=== ===RULES=== ===SETTINGS===
+  awk -v dir="$work" '
+    /^===[A-Z]+===$/ { name=substr($0,4,length($0)-6); next }
+    name!="" { print > (dir "/" tolower(name)) }
+  ' "$work/payload"
+  for f in state auth groups providers rules settings; do [ -f "$work/$f" ] || : > "$work/$f"; done
+
+  secret=$(sed -n 's/^secret=//p' "$work/settings" | head -n 1)
+  allow_lan=$(sed -n 's/^allow_lan=//p' "$work/settings" | head -n 1)
+  case "$secret" in *[!A-Za-z0-9._-]*) err "secret 含非法字符" 2;; esac
+  case "$allow_lan" in true|false|'') ;; *) err "allow_lan 不合法" 2;; esac
+
+  # Refuse to clobber a hand-written authentication block we do not own.
+  if [ -s "$work/auth" ] && grep -q '^authentication:' "$CONFIG" \
+     && ! grep -q '# >>> SurfingWebUI:auth' "$CONFIG"; then
+    err "config.yaml 已有手工 authentication，请先手动合并或删除后再用面板管理用户" 4
+  fi
+
+  backup_name=$(do_backup) || err "应用前备份失败" 3
+
+  strip_blocks "$CONFIG" > "$work/step0"
+  # secret / allow-lan top-level scalars
+  awk -v secret="$secret" -v lan="$allow_lan" '
+    BEGIN{s=0;l=0}
+    /^secret:/ && !s { print "secret: \"" secret "\""; s=1; next }
+    /^allow-lan:/ && !l { if(lan!="") print "allow-lan: " lan; else print; l=1; next }
+    {print}
+    END{ if(!s) print "secret: \"" secret "\""; if(!l && lan!="") print "allow-lan: " lan }
+  ' "$work/step0" > "$work/step1"
+
+  cur="$work/step1"
+  # authentication is a top-level block of its own: append at end.
+  if [ -s "$work/auth" ]; then
+    cat "$cur" "$work/auth" > "$work/step2"; cur="$work/step2"
+  fi
+  insert_section "$cur" "proxy-groups" "$work/groups"; mv "$cur.out" "$work/step3"; cur="$work/step3"
+  insert_section "$cur" "rule-providers" "$work/providers"; mv "$cur.out" "$work/step4"; cur="$work/step4"
+  insert_section "$cur" "rules" "$work/rules"; mv "$cur.out" "$work/step5"; cur="$work/step5"
+
+  # Validate with the core when available; never install a broken config.
+  if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_VALIDATE" ]; then
+    if ! "$CLASH_BIN" -t -d "$(dirname "$CONFIG")" -f "$cur" > "$work/validate.log" 2>&1; then
+      msg=$(json_escape "$(head -n 3 "$work/validate.log")")
+      err "配置校验失败，已保留原配置（备份 $backup_name）：$msg" 5
+    fi
+  fi
+  cp "$cur" "$CONFIG.tmp.$$" && mv "$CONFIG.tmp.$$" "$CONFIG" || err "写入配置失败" 3
+  cp "$work/state" "$STATE_FILE" || err "保存状态失败" 3
+  chmod 600 "$STATE_FILE" 2>/dev/null
+  echo "{\"ok\":true,\"backup\":\"$backup_name\"}"
+}
+
+cmd_restart() {
+  if [ -x "$SERVICE" ]; then
+    "$SERVICE" restart >/dev/null 2>&1 || { "$SERVICE" stop >/dev/null 2>&1; "$SERVICE" start >/dev/null 2>&1; }
+    echo '{"ok":true}'
+  else
+    err "找不到 box.service" 2
+  fi
+}
+
+case "$1" in
+  status) cmd_status ;;
+  get-state) cmd_get_state ;;
+  apply) cmd_apply "$2" ;;
+  backup) cmd_backup ;;
+  list-backups) cmd_list_backups ;;
+  rollback) cmd_rollback "$2" ;;
+  restart) cmd_restart ;;
+  *) err "未知子命令: $1" 2 ;;
+esac
