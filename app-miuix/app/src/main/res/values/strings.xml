@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_toggle_short">启停服务</string>
+    <string name="sc_toggle_long">启动/停止 Surfing 服务</string>
+    <string name="sc_add_short">添加订阅</string>
+    <string name="sc_add_long">添加动态订阅</string>
+    <string name="sc_speed_short">测速</string>
+    <string name="sc_speed_long">打开节点页测速</string>
+    <string name="sc_nodes_short">节点</string>
+    <string name="sc_nodes_long">打开节点与策略组</string>
+</resources>

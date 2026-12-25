@@ -19,14 +19,14 @@ geox-url:
   asn: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb"
 unified-delay: true
 tcp-concurrent: true
-log-level: silent # debug / silent
+log-level: info
 find-process-mode: always
 proxy_fp: &proxy_fp
   client-fingerprint: chrome
 external-controller: 0.0.0.0:9090 #修改端口后，如使用磁贴请重新正确设置API端口
 external-ui-url: "https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip"
 external-ui: "./webroot/Zash/"
-secret: "" # 面板访问密码，如在公网访问建议设置
+secret: ""
 # —————————
 # 健康检查
 p: &p
@@ -65,21 +65,21 @@ proxy-providers:
       additional-prefix: "Main："
       <<: *proxy_fp
     path: "./proxies/1.主要地址.yaml"
-    url: "此处引入您的Clash订阅链接地址"
+    url: "https://example.com/subscription"
   "2.备用地址":
     <<: *p
     override:
       additional-prefix: "Minor："
       <<: *proxy_fp
     path: "./proxies/2.备用地址.yaml"
-    url: "此处引入您的Clash订阅链接地址"
+    url: "https://example.com/subscription"
   "3.额外地址":
     <<: *p
     override:
       additional-prefix: "Additi："
       <<: *proxy_fp
     path: "./proxies/3.额外地址.yaml"
-    url: "此处引入您的Clash订阅链接地址"
+    url: "https://example.com/subscription"
 # —————————
 # 节点记忆
 profile: # ← 此行位置请勿变动！此为模块更新时备份恢复订阅的【结束标记】 ↑

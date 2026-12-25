@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Surfing: sail + wave S, safe-zone centered for adaptive icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFD166"
+        android:pathData="M76,22a7,7 0,1 1,-0.01 0z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M55,18c10,12 16,26 17,42H55z"/>
+    <path android:fillColor="#BFE9FF"
+        android:pathData="M50,26c-8,10 -13,21 -14,34h14z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M30,64h48l-7,9H38z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M20,84c9,-7 18,-7 27,0c9,7 18,7 27,0c5,-4 10,-6 14,-5v8c-4,-1 -9,1 -14,5c-9,7 -18,7 -27,0c-9,-7 -18,-7 -27,0z"/>
+</vector>

@@ -309,6 +309,12 @@ validate_settings() { # $1 = settings file; echoes error or nothing
   case "$_v" in system|gvisor|mixed|'') ;; *) echo "tun_stack 不合法: $_v"; return;; esac
   _v=$(setting_get dns_mode "$_f")
   case "$_v" in fake-ip|redir-host|'') ;; *) echo "dns_mode 不合法: $_v"; return;; esac
+  _v=$(setting_get auto_port "$_f")
+  if [ -n "$_v" ] && [ "$_v" != "0" ]; then
+    case "$_v" in *[!0-9]*) echo "auto_port 不合法: $_v"; return;; esac
+    if [ "$_v" -lt 1024 ] || [ "$_v" -gt 65535 ]; then echo "auto_port 超出 1024-65535: $_v"; return; fi
+    case "$_v" in 1536|9090|1053) echo "auto_port 与模块已有端口冲突: $_v"; return;; esac
+  fi
   _v=$(setting_get mixed_port "$_f")
   if [ -n "$_v" ]; then
     case "$_v" in *[!0-9]*) echo "mixed_port 不合法: $_v"; return;; esac
@@ -382,17 +388,57 @@ set_nested() {
 # $CONFIG. Echoes "applied <backup>" or "unchanged"; returns nonzero with
 # message on stderr for validation/auth errors. Anti-loop: when the merged
 # result is byte-identical to the current config, nothing is written.
+# Replace list key $3 in section $2 with comma-separated values $4.
+set_nested_list() {
+  _file="$1"; _sec="$2"; _key="$3"; _vals="$4"
+  if [ -z "$_vals" ]; then cp "$_file" "$_file.out"; return 0; fi
+  _frag="$_file.frag.$$"; : > "$_frag"
+  printf '  %s:\n' "$_key" >> "$_frag"
+  _oldifs="$IFS"; IFS=','
+  for _v in $_vals; do printf '    - "%s"\n' "$_v" >> "$_frag"; done
+  IFS="$_oldifs"
+  awk -v sec="$_sec:" -v key="$_key" -v frag="$_frag" '
+    BEGIN{insec=0;done=0;seen=0;skip=0}
+    /^[^ #]/{
+      if(insec && !done){while((getline l<frag)>0)print l; done=1}
+      insec=(index($0,sec)==1); if(insec)seen=1; skip=0; print; next}
+    {
+      if(insec && $0 ~ "^  " key ":"){
+        if(!done){while((getline l<frag)>0)print l; done=1}
+        skip=1; next}
+      if(skip && $0 ~ /^    /) next
+      skip=0; print}
+    END{if(!done){if(!seen)print sec; while((getline l<frag)>0)print l}}
+  ' "$_file" > "$_file.out"
+  rm -f "$_frag"
+}
+validate_dnshosts() {
+  for _k in dns_nameserver dns_fallback dns_fakeip_filter; do
+    _v=$(setting_get "$_k" "$1")
+    case "$_v" in *[!A-Za-z0-9.,:/_+\*-]*) echo "$_k 含非法字符"; return;; esac
+  done
+}
+
 merge_payload() {
   _work="$1"
-  for _f in state auth groups providers subscriptions rules settings expiry; do
+  for _f in state auth groups providers subscriptions rules settings expiry dnshosts hosts; do
     [ -f "$_work/$_f" ] || : > "$_work/$_f"
   done
   _err=$(validate_settings "$_work/settings")
+  [ -z "$_err" ] && _err=$(validate_dnshosts "$_work/dnshosts")
   if [ -n "$_err" ]; then echo "$_err" >&2; return 2; fi
   if [ -s "$_work/auth" ] && grep -q '^authentication:' "$CONFIG" \
      && ! grep -q '# >>> SurfingWebUI:auth' "$CONFIG"; then
     echo "config.yaml 已有手工 authentication，请先手动合并或删除后再用面板管理用户" >&2
     return 4
+  fi
+  # Guard: empty auth payload must not wipe existing accounts.
+  # Explicit delete-all sets allowEmptyAuth:true in state.
+  if ! grep -q '^  - "' "$_work/auth" 2>/dev/null \
+     && grep -q '# >>> SurfingWebUI:auth' "$CONFIG" \
+     && ! grep -q '"allowEmptyAuth":true' "$_work/state" 2>/dev/null; then
+    echo "拒绝应用：载荷无用户账号但现有配置有账号，已保留原账号（显式删除全部用户才会放行）" >&2
+    return 6
   fi
   _tmp="$_work/.merge.$$"; mkdir -p "$_tmp" || return 3
   # Drop expired 7890 users at merge time so apply-state replay also
@@ -440,6 +486,25 @@ merge_payload() {
   mv "$_cur.out" "$_tmp/step1c"; _cur="$_tmp/step1c"
   set_nested "$_cur" "dns" "enhanced-mode" "$(setting_get dns_mode "$_work/settings")"
   mv "$_cur.out" "$_tmp/step1d"; _cur="$_tmp/step1d"
+  set_nested_list "$_cur" "dns" "nameserver" "$(setting_get dns_nameserver "$_work/dnshosts")"
+  mv "$_cur.out" "$_tmp/step1e"; _cur="$_tmp/step1e"
+  set_nested_list "$_cur" "dns" "fallback" "$(setting_get dns_fallback "$_work/dnshosts")"
+  mv "$_cur.out" "$_tmp/step1f"; _cur="$_tmp/step1f"
+  set_nested_list "$_cur" "dns" "fake-ip-filter" "$(setting_get dns_fakeip_filter "$_work/dnshosts")"
+  mv "$_cur.out" "$_tmp/step1g"; _cur="$_tmp/step1g"
+  insert_section "$_cur" "hosts" "$_work/hosts"; mv "$_cur.out" "$_tmp/step1h"; _cur="$_tmp/step1h"
+  _auto_port=$(setting_get auto_port "$_work/settings")
+  if [ -n "$_auto_port" ] && [ "$_auto_port" != "0" ]; then
+    # 7891 原为 redir-port；TPROXY 模式下把 redir 挪到 7892 让出 7891
+    if grep -q "^redir-port: $_auto_port$" "$_cur"; then
+      sed "s/^redir-port: $_auto_port$/redir-port: 7892/" "$_cur" > "$_tmp/step1i" && _cur="$_tmp/step1i"
+      if [ -f /data/adb/box_bll/scripts/box.config ]; then
+        sed -i "s/^redir_port=\"$_auto_port\"/redir_port=\"7892\"/" /data/adb/box_bll/scripts/box.config 2>/dev/null || true
+      fi
+    fi
+    printf '  # >>> SurfingWebUI:listeners\n  - name: surfing-auto\n    type: mixed\n    port: %s\n    listen: 127.0.0.1\n    udp: true\n    proxy: "SurfingWebUI-固定随机"\n    users: []\n  # <<< SurfingWebUI:listeners\n' "$_auto_port" > "$_tmp/listeners"
+    insert_section "$_cur" "listeners" "$_tmp/listeners"; mv "$_cur.out" "$_tmp/step1j"; _cur="$_tmp/step1j"
+  fi
   if [ -s "$_tmp/auth" ]; then
     cat "$_cur" "$_tmp/auth" > "$_tmp/step2"; _cur="$_tmp/step2"
   fi
@@ -455,7 +520,8 @@ merge_payload() {
   fi
   if [ -x "$CLASH_BIN" ] && [ -z "$SURFING_SKIP_VALIDATE" ]; then
     if ! "$CLASH_BIN" -t -d "$(dirname "$CONFIG")" -f "$_cur" > "$_tmp/validate.log" 2>&1; then
-      echo "配置校验失败，已保留原配置：$(head -n 3 "$_tmp/validate.log" | tr '\n' ' ')" >&2
+      cp "$_tmp/validate.log" "$STATE_DIR/validate-last.log" 2>/dev/null
+      echo "配置校验失败，已保留原配置：$(grep -iE 'error|fatal|invalid|failed' "$_tmp/validate.log" | tail -n 3 | tr '\n' ' '; tail -n 2 "$_tmp/validate.log" | tr '\n' ' ')" >&2
       rm -rf "$_tmp"
       return 5
     fi
@@ -474,7 +540,7 @@ merge_payload() {
 save_payload() {
   _src="$1"
   mkdir -p "$PAYLOAD_DIR" || return 1
-  for _f in state auth groups providers subscriptions rules settings expiry; do
+  for _f in state auth groups providers subscriptions rules settings expiry dnshosts hosts; do
     cp "$_src/$_f" "$PAYLOAD_DIR/$_f.tmp" && mv "$PAYLOAD_DIR/$_f.tmp" "$PAYLOAD_DIR/$_f" || return 1
     chmod 600 "$PAYLOAD_DIR/$_f" 2>/dev/null
   done
@@ -503,7 +569,13 @@ cmd_apply() {
   save_payload "$work" || err "保存全局规则载荷失败" 3
   case "$result" in
     applied\ *)
-      _reload=$(auto_reload "$_old_secret" "$(setting_get secret "$work/settings")")
+      _new_auto=$(grep -A6 'name: surfing-auto' "$CONFIG" 2>/dev/null | grep -m1 'port:' | tr -dc '0-9')
+      if [ "$_old_auto" != "$_new_auto" ]; then
+        "$SERVICE" restart >/dev/null 2>&1 || { "$SERVICE" stop >/dev/null 2>&1; "$SERVICE" start >/dev/null 2>&1; }
+        _reload='{"status":"restarted-listener-change"}'
+      else
+        _reload=$(auto_reload "$_old_secret" "$(setting_get secret "$work/settings")")
+      fi
       echo "{\"ok\":true,\"backup\":\"${result#applied }\",\"reload\":$_reload}" ;;
     *) echo '{"ok":true,"backup":"","unchanged":true,"reload":{"status":"skipped-unchanged"}}' ;;
   esac
@@ -736,8 +808,127 @@ cmd_speedtest() {
 }
 
 
+# --- v2.0 controller API proxy / diagnostics / logs / webhook ---
+ctl_port() { _c=$(cfg_get external-controller); echo "${_c##*:}"; }
+cmd_api() { # $1=method $2=path-b64 $3=body-b64(optional)
+  _method="$1"
+  case "$_method" in GET|PUT|PATCH|DELETE|POST) ;; *) err "method 不合法" 2;; esac
+  _path=$(printf '%s' "$2" | base64 -d 2>/dev/null)
+  case "$_path" in /proxies*|/group*|/connections*|/rules*|/providers*|/configs*|/dns/query*|/version|/traffic|/memory) ;;
+    *) err "API 路径不在白名单" 2;; esac
+  case "$_path" in *[!A-Za-z0-9/._~%=?\&-]*) err "API 路径含非法字符" 2;; esac
+  service_running || err "服务未运行" 2
+  _port=$(ctl_port); case "$_port" in ''|*[!0-9]*) err "external-controller 未配置" 2;; esac
+  _curl=$(curl_bin); [ -n "$_curl" ] && [ -x "$_curl" ] || err "curl 不可用" 3
+  _secret=$(cfg_get secret)
+  _body=""; [ -n "$3" ] && _body=$(printf '%s' "$3" | base64 -d 2>/dev/null)
+  _bf="${TMPDIR:-/tmp}/.surfing-api.$$"
+  if [ -n "$_secret" ]; then
+    _code=$("$_curl" -sS -m 15 -o "$_bf" -w '%{http_code}' -X "$_method" -H "Authorization: Bearer $_secret" -H 'Content-Type: application/json' --data "$_body" "http://127.0.0.1:$_port$_path" 2>/dev/null); _rc=$?
+  else
+    _code=$("$_curl" -sS -m 15 -o "$_bf" -w '%{http_code}' -X "$_method" -H 'Content-Type: application/json' --data "$_body" "http://127.0.0.1:$_port$_path" 2>/dev/null); _rc=$?
+  fi
+  [ $_rc -ne 0 ] && { rm -f "$_bf"; err "控制器不通（curl $_rc）" 3; }
+  _raw=null; [ -s "$_bf" ] && [ "$(wc -c < "$_bf")" -lt 2000000 ] && _raw=$(cat "$_bf")
+  rm -f "$_bf"
+  case "$_raw" in '{'*'}'|'['*']') ;; *) _raw=null;; esac
+  echo "{\"ok\":true,\"http\":${_code:-0},\"result\":$_raw}"
+}
+cmd_diag() {
+  _curl=$(curl_bin); _mixed=$(cfg_get mixed-port); [ -n "$_mixed" ] || _mixed=7890
+  _direct=""; _proxy=""
+  if [ -n "$_curl" ] && [ -x "$_curl" ]; then
+    _direct=$("$_curl" -sS -m 6 --noproxy '*' https://api.ipify.org 2>/dev/null)
+    _proxy=$("$_curl" -sS -m 6 -x "http://127.0.0.1:$_mixed" https://api.ipify.org 2>/dev/null)
+  fi
+  case "$_direct" in *[!0-9a-fA-F.:]*) _direct="";; esac
+  case "$_proxy" in *[!0-9a-fA-F.:]*) _proxy="";; esac
+  _run=false; service_running && _run=true
+  echo "{\"ok\":true,\"running\":$_run,\"mixedPort\":\"$_mixed\",\"controller\":\"$(json_escape "$(cfg_get external-controller)")\",\"directIp\":\"$_direct\",\"proxyIp\":\"$_proxy\"}"
+}
+cmd_logs() { # $1=global|module
+  printf '{"ok":true,"lines":'
+  case "$1" in
+    global) tail -n 150 "$GLOBAL_LOG" 2>/dev/null | json_list ;;
+    module)
+      _latest=$(ls -t "$BOX_PATH"/clash/log/*.log "$BOX_PATH"/run/run.log "$BOX_PATH"/run/check.log 2>/dev/null | head -n 1)
+      if [ -n "$_latest" ]; then tail -n 150 "$_latest" 2>/dev/null | json_list; else printf '[]'; fi ;;
+    *) printf '[]' ;;
+  esac
+  printf '}\n'
+}
+cmd_webhook() { # $1=type $2=url-b64 $3=title-b64
+  _url=$(printf '%s' "$2" | base64 -d 2>/dev/null)
+  _title=$(printf '%s' "$3" | base64 -d 2>/dev/null)
+  case "$_url" in https://*) ;; *) err "webhook 必须是 https 链接" 2;; esac
+  case "$_url" in *[!A-Za-z0-9:/._~%?=\&-]) err "webhook 链接含非法字符" 2;; esac
+  _curl=$(curl_bin); [ -n "$_curl" ] && [ -x "$_curl" ] || err "curl 不可用" 3
+  _t=$(json_escape "${_title:-Surfing 通知}")
+  case "$1" in
+    bark) _data="{\"title\":\"$_t\",\"body\":\"Surfing WebUI 测试通知\"}" ;;
+    serverchan) _data="{\"title\":\"$_t\",\"desp\":\"Surfing WebUI 测试通知\"}" ;;
+    pushdeer) _data="{\"text\":\"$_t\",\"desp\":\"Surfing WebUI 测试通知\"}" ;;
+    dingtalk) _data="{\"msgtype\":\"text\",\"text\":{\"content\":\"$_t Surfing WebUI 测试通知\"}}" ;;
+    *) err "webhook 类型不合法" 2;;
+  esac
+  _code=$("$_curl" -sS -m 10 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "$_data" "$_url" 2>/dev/null); _rc=$?
+  [ $_rc -ne 0 ] && err "webhook 发送失败（curl $_rc）" 3
+  echo "{\"ok\":true,\"http\":${_code:-0}}"
+}
+
+
+# --- Per-app proxy filter (box.config proxy_mode + user_packages_list) ---
+# App (Surfing All-in-One) replaces SurfingTile's app filter UI.
+cmd_appfilter_get() {
+  _mode=$(sed -n 's/^proxy_mode="\([^"]*\)".*/\1/p' "$BOX_CONFIG" 2>/dev/null | head -n 1)
+  [ -n "$_mode" ] || _mode=blacklist
+  _saved=$(sed -n 's/^surfing_appfilter_mode="\([^"]*\)".*/\1/p' "$BOX_CONFIG" 2>/dev/null | head -n 1)
+  case "$_saved" in blacklist|whitelist|core) ;; *) _saved=blacklist ;; esac
+  if [ "$_mode" = "off" ]; then _enabled=false; else _enabled=true; _saved="$_mode"; fi
+  _pkgs=$(sed -n 's/^user_packages_list=(\(.*\))/\1/p' "$BOX_CONFIG" 2>/dev/null | head -n 1 \
+    | tr ' ' '\n' | sed 's/^"//; s/"$//' | grep -v '^$' | json_list)
+  [ -n "$_pkgs" ] || _pkgs='[]'
+  echo "{\"ok\":true,\"mode\":\"$_mode\",\"savedMode\":\"$_saved\",\"enabled\":$_enabled,\"packages\":$_pkgs}"
+}
+cmd_appfilter_set() { # $1=blacklist|whitelist|core $2=packages-b64 $3=on|off(总开关,默认on)
+  case "$1" in blacklist|whitelist|core) ;; *) err "分应用模式不合法" 2;; esac
+  _en="${3:-on}"; case "$_en" in on|off) ;; *) err "总开关参数不合法" 2;; esac
+  _wmode="$1"; [ "$_en" = "off" ] && _wmode="off"
+  [ -f "$BOX_CONFIG" ] || err "box.config 不存在" 3
+  _pkgs=$(printf '%s' "$2" | base64 -d 2>/dev/null)
+  _list=""
+  for _p in $_pkgs; do
+    case "$_p" in [0-9]*:[A-Za-z0-9_.]*)
+      case "$_p" in *[!A-Za-z0-9_.:]*|*:|*..*) err "包名不合法: $_p" 2;; esac ;;
+      *) err "包名格式应为 用户:包名: $_p" 2;; esac
+    _list="$_list \"$_p\""
+  done
+  cp -f "$BOX_CONFIG" "$BOX_CONFIG.bak-appfilter" 2>/dev/null || true
+  _tmp="${TMPDIR:-/tmp}/.surfing-boxconfig.$$"
+  awk -v mode="$_wmode" -v saved="$1" -v list="$_list" '
+    /^proxy_mode=/ && !m { print "proxy_mode=\"" mode "\""; m=1; next }
+    /^surfing_appfilter_mode=/ && !s { print "surfing_appfilter_mode=\"" saved "\""; s=1; next }
+    /^user_packages_list=/ && !u { print "user_packages_list=(" substr(list,2) ")"; u=1; next }
+    { print }
+    END { if(!m) print "proxy_mode=\"" mode "\""; if(!s) print "surfing_appfilter_mode=\"" saved "\""; if(!u) print "user_packages_list=(" substr(list,2) ")" }
+  ' "$BOX_CONFIG" > "$_tmp" && cat "$_tmp" > "$BOX_CONFIG"; _rc=$?
+  rm -f "$_tmp"
+  [ $_rc -ne 0 ] && err "写入 box.config 失败" 3
+  cmd_appfilter_get
+}
+cmd_service() { # start|stop|status via box.service
+  case "$1" in start|stop|status) ;; *) err "service 参数不合法" 2;; esac
+  [ -f "$SERVICE" ] || err "box.service 不存在，模块未安装" 3
+  _out=$(sh "$SERVICE" "$1" 2>&1); _rc=$?
+  _run=false; service_running && _run=true
+  echo "{\"ok\":true,\"action\":\"$1\",\"rc\":$_rc,\"running\":$_run,\"output\":\"$(json_escape "$_out")\"}"
+}
+
 case "$1" in
   status) cmd_status ;;
+  appfilter-get) cmd_appfilter_get ;;
+  appfilter-set) cmd_appfilter_set "$2" "$3" "$4" ;;
+  service) cmd_service "$2" ;;
   get-state) cmd_get_state ;;
   apply) cmd_apply "$2" ;;
   apply-state) cmd_apply_state ;;
@@ -754,5 +945,9 @@ case "$1" in
   sublink-log) cmd_sublink_log ;;
   sublink-autostart) cmd_sublink_autostart "$2" ;;
   speedtest) cmd_speedtest "$2" "$3" ;;
+  api) cmd_api "$2" "$3" "$4" ;;
+  diag) cmd_diag ;;
+  logs) cmd_logs "$2" ;;
+  webhook) cmd_webhook "$2" "$3" "$4" ;;
   *) err "未知子命令: $1" 2 ;;
 esac

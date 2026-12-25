@@ -1,3 +1,15 @@
+# v0.9.1beta
+
+### New
+* Surfing All-in-One App replaces SurfingTile as the module app (installed alongside the old app during transition; remove the old app after verifying).
+* Home status/mode/connections read directly from the controller API; without root the app runs read-only with a guided root request.
+* Global hot-reload button at top-right; power and restart grouped together.
+* Hide launcher icon option in Settings.
+
+### Notes
+* SurfingFCMService push from the old app is not carried over.
+* Existing config.yaml is preserved on upgrade; the package ships no user subscriptions or node data.
+
 # v7.10.0
 
 ### Perf

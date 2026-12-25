@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="toggle" android:enabled="true"
+        android:icon="@drawable/ic_tile"
+        android:shortcutShortLabel="@string/sc_toggle_short"
+        android:shortcutLongLabel="@string/sc_toggle_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.qq667966.surfingallinone"
+            android:targetClass="com.qq667966.surfingallinone.Components$ExternalActivity">
+            <!-- No auth extra: any app could copy it from the APK.
+                 ExternalActivity asks for in-person confirmation. -->
+            <extra android:name="page" android:value="toggle" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="add_sub" android:enabled="true"
+        android:icon="@drawable/ic_tile"
+        android:shortcutShortLabel="@string/sc_add_short"
+        android:shortcutLongLabel="@string/sc_add_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.qq667966.surfingallinone"
+            android:targetClass="com.qq667966.surfingallinone.MainActivity">
+            <extra android:name="page" android:value="subs_add" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="speedtest" android:enabled="true"
+        android:icon="@drawable/ic_tile"
+        android:shortcutShortLabel="@string/sc_speed_short"
+        android:shortcutLongLabel="@string/sc_speed_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.qq667966.surfingallinone"
+            android:targetClass="com.qq667966.surfingallinone.MainActivity">
+            <extra android:name="page" android:value="nodes" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="nodes" android:enabled="true"
+        android:icon="@drawable/ic_tile"
+        android:shortcutShortLabel="@string/sc_nodes_short"
+        android:shortcutLongLabel="@string/sc_nodes_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.qq667966.surfingallinone"
+            android:targetClass="com.qq667966.surfingallinone.MainActivity">
+            <extra android:name="page" android:value="nodes" />
+        </intent>
+    </shortcut>
+</shortcuts>

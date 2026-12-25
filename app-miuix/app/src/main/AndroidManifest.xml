@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.qq667966.surfingallinone"
+    android:versionCode="54"
+    android:versionName="0.9.1beta">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- SSID scene: Android 10+ requires location permission to read SSID -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- per-app selector lists installed apps (like FlClash/Hiddify) -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <permission android:name="com.qq667966.surfingallinone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" android:protectionLevel="signature" />
+    <uses-permission android:name="com.qq667966.surfingallinone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+
+    <application
+        android:name=".Crash$App"
+        android:label="Surfing All-in-One"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/AppTheme"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:appComponentFactory="androidx.core.app.CoreComponentFactory">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- QS tile long-press lands here (home), not App info -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- subscription import deep links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="clash" android:host="install-config" />
+                <data android:scheme="clashmeta" android:host="install-config" />
+                <data android:scheme="surfing" android:host="install-config" />
+            </intent-filter>
+        </activity>
+
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:exported="true"
+            android:enabled="true"
+            android:label="Surfing All-in-One"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".Crash$CrashActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+
+        <!-- Exported for shortcuts/deep links, but state changes always
+             require an in-person confirmation dialog (P0-6); no extra
+             (e.g. the old from_shortcut) is trusted as authentication. -->
+        <activity
+            android:name=".Components$ExternalActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="surfing" android:host="toggle" />
+                <data android:scheme="surfing" android:host="start" />
+                <data android:scheme="surfing" android:host="stop" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".Components$ServiceTile"
+            android:label="Surfing 开关"
+            android:icon="@drawable/ic_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".Components$ModeTile"
+            android:label="Surfing 模式"
+            android:icon="@drawable/ic_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".Components$TunTile"
+            android:label="Surfing TUN"
+            android:icon="@drawable/ic_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".Components$SpeedTile"
+            android:label="Surfing 测速"
+            android:icon="@drawable/ic_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".Components$NotifyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent proxy status notification with service controls" />
+        </service>
+        <!-- P0-8停用: SSID scene job (no settings UI ever shipped).
+             Disabled + not exported; code also early-returns. -->
+        <service
+            android:name=".Components$SceneJobService"
+            android:enabled="false"
+            android:exported="false" />
+
+        <!-- Exported only for system APPWIDGET_UPDATE; renders status,
+             never toggles. Toggle clicks go to WidgetActionReceiver. -->
+        <receiver
+            android:name=".Components$WidgetProvider"
+            android:label="Surfing 状态"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+        <!-- P0-6: explicit-component PendingIntent only, not exported,
+             no intent-filter: other apps cannot forge widget toggle. -->
+        <receiver
+            android:name=".Components$WidgetActionReceiver"
+            android:exported="false" />
+        <!-- Explicit-component PendingIntent only (notification actions). -->
+        <receiver
+            android:name=".Components$NotifyActionReceiver"
+            android:exported="false" />
+        <!-- P0-8停用: automation broadcast (Tasker/MacroDroid). Disabled +
+             not exported, no intent-filter; silent external control is
+             removed, see ExternalActivity confirmation dialog. -->
+        <receiver
+            android:name=".Components$AutomationReceiver"
+            android:enabled="false"
+            android:exported="false" />
+        <receiver
+            android:name=".Components$BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+        <!-- P0-8停用: scheduled start/stop. Disabled + not exported. -->
+        <receiver
+            android:name=".Components$AlarmReceiver"
+            android:enabled="false"
+            android:exported="false" />
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            android:directBootAware="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+            </intent-filter>
+        </receiver>
+    <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="com.qq667966.surfingallinone.androidx-startup"
+            android:exported="false">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" android:value="androidx.startup" />
+            <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer" android:value="androidx.startup" />
+            <meta-data android:name="androidx.lifecycle.ProcessLifecycleInitializer" android:value="androidx.startup" />
+        </provider>
+    </application>
+</manifest>

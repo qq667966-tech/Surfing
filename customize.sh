@@ -23,6 +23,8 @@ HOSTS_FILE="$BOX_BLL_PATH/clash/etc/hosts"
 HOSTS_PATH="$BOX_BLL_PATH/clash/etc"
 HOSTS_BACKUP="$BOX_BLL_PATH/clash/etc/hosts.bak"
 SURFING_TILE_ZIP="$MODPATH/SurfingTile.zip"
+SURFING_APP_APK="$MODPATH/SurfingAllInOne.apk"
+SURFING_APP_VERSION_FILE="$MODPATH/SurfingAllInOne.version"
 
 [ "$BOOTMODE" != true ] && abort "Error: Please install via Magisk Manager / KernelSU Manager / APatch"; [ "$KSU" = true ] && [ "$KSU_VER_CODE" -lt "$MIN_KSU_VER" ] && abort "Error: Please update your KernelSU Manager version"; [ "$KSU" = true ] && [ "$KSU_VER_CODE" -lt "$KSU_DIR_VER" ] && service_dir="/data/adb/ksu/service.d" || service_dir="/data/adb/service.d"
 
@@ -80,94 +82,28 @@ choose_temp_root_mode() {
   ui_print " "
 }
 
-extract_subscribe_urls() {
-  if [ -f "$CONFIG_FILE" ]; then
-    sed -n '/# 订阅地址相关/,/profile:.*↑/p' "$CONFIG_FILE" > "$BACKUP_FILE"
-    
-    if [ -s "$BACKUP_FILE" ]; then
-      print_lang "已备份订阅配置." "Backed up subscription configuration."
+
+
+
+
+
+
+install_allinone_apk() {
+  if [ -f "$SURFING_APP_APK" ]; then
+    print_lang "正在安装 Surfing All-in-One APP（与原版并存过渡，验收后再卸原版）..." "Installing Surfing All-in-One APP..."
+    if pm install -r "$SURFING_APP_APK"; then
+      print_lang "安装成功。首次打开请点「申请 root 授权」并允许，或去管理器超级用户列表开启。" "Installed. Grant root on first launch."
     else
-      print_lang "未找到订阅块.将使用默认值." "No subscription block found. Using default."
+      print_lang "APP 安装失败，原版保持不变，请手动安装模块内 APK。" "App install failed; old app kept."
     fi
   else
-    print_lang "配置文件丢失.无法提取订阅." "Config file missing. Cannot extract subscriptions."
+    print_lang "未找到 Surfing All-in-One APK 文件." "Surfing All-in-One APK not found."
   fi
 }
 
-restore_subscribe_urls() {
-  if [ -f "$BACKUP_FILE" ] && [ -s "$BACKUP_FILE" ]; then
-    awk -v backup="$BACKUP_FILE" '
-      BEGIN { skip = 0 }
-      /# 订阅地址相关/ {
-        skip = 1
-        while ((getline < backup) > 0) { print }
-        close(backup)
-        next
-      }
-      /profile:.*↑/ {
-        skip = 0
-        next
-      }
-      !skip { print }
-    ' "$CONFIG_FILE" > "$CONFIG_FILE.tmp" && mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
-    print_lang "已恢复订阅配置." "Restored subscription configuration."
-  else
-    print_lang "未找到有效备份.跳过恢复操作." "No valid backup found. Skipped restore."
-  fi
-}
 
-install_surfingtile_apk() {
-  APK_TMP="$INSTALL_DIR/com.github.surfing.apk"
-  rm -f "$APK_TMP"
-  unzip -o "$SURFING_TILE_ZIP" "com.github.surfing.apk" -d "$INSTALL_DIR" >/dev/null 2>&1
-  if [ -f "$APK_TMP" ]; then
-    print_lang "正在安装 SurfingTile APK..." "Installing Surfingtile APK..."
-    pm install -r "$APK_TMP"
-    rm -f "$APK_TMP"
-  else
-    print_lang "未找到 SurfingTile APK 文件." "Surfingtile APK not found."
-  fi
-}
 
-tile_installed_version() {
-  v=$(dumpsys package com.github.surfing 2>/dev/null | tr ' ' '\n' | awk -F= '/^versionCode=/{print $2; exit}')
-  if [ -z "$v" ]; then
-    v=$(cmd package list packages --show-versioncode com.github.surfing 2>/dev/null | awk -F'versionCode:' '/versionCode:/{print $2; exit}' | tr -d ' ')
-  fi
-  if [ -z "$v" ]; then
-    v=$(pm dump com.github.surfing 2>/dev/null | tr ' ' '\n' | awk -F= '/^versionCode=/{print $2; exit}')
-  fi
-  [ -n "$v" ] && echo "$v" || echo 0
-}
 
-tile_zip_version() {
-  v=$(unzip -p "$SURFING_TILE_ZIP" version 2>/dev/null | awk -F= '/^versionCode=/{print $2; exit}' | tr -d ' ')
-  [ -n "$v" ] && echo "$v" || echo 0
-}
-
-install_surfingtile_if_needed() {
-  installed=$(tile_installed_version)
-  zip_version=$(tile_zip_version)
-
-  if [ "$installed" = "0" ]; then
-    print_lang "未检测到 SurfingTile APP，是否安装？" "SurfingTile APP not found. Install it?"
-    print_lang "音量上键: 安装" "Volume Up: Install"
-    print_lang "音量下键: 跳过" "Volume Down: Skip"
-    print_lang "请等待输入 (10s)..." "Waiting for input (10s)..."
-    if choose_volume_key; then
-      remove_old_surfingtile
-      install_surfingtile_apk
-    else
-      print_lang "已跳过 SurfingTile APP 安装." "Skipped SurfingTile APP installation."
-    fi
-    return
-  fi
-
-  [ "$zip_version" -le "$installed" ] && return
-
-  print_lang "正在更新 SurfingTile APP: $installed → $zip_version" "Updating SurfingTile APP: $installed -> $zip_version"
-  install_surfingtile_apk
-}
 
 sync_version_from_module_prop() {
   dst_prop="$CURRENT_MODULES_DIR/Surfing/module.prop"
@@ -189,28 +125,7 @@ choose_to_umount_hosts_file() {
   fi
 }
 
-choose_to_restore_config() {
-  if [ -f "$BOX_BLL_PATH/clash/config.yaml.bak" ]; then
-    ui_print " "
-    print_lang "检测到已有 Clash 配置，是否保留？" "Existing Clash config found. Keep it?"
-    print_lang "音量上键: 保留我的配置" "Volume Up: Keep my config"
-    print_lang "音量下键: 使用新默认配置" "Volume Down: Use new default config"
-    print_lang "请等待输入 (10s)..." "Waiting for input (10s)..."
 
-    if choose_volume_key; then
-      cp -f "$BOX_BLL_PATH/clash/config.yaml.bak" "$BOX_BLL_PATH/clash/config.yaml"
-      print_lang "已保留更新前的配置." "Kept the previous config."
-    else
-      print_lang "已使用新默认配置." "Using the new default config."
-    fi
-  fi
-}
-
-remove_old_surfingtile() {
-  pm uninstall "com.surfing.tile" >/dev/null 2>&1 || pm uninstall --user 0 "com.surfing.tile" >/dev/null 2>&1
-  OLD_UNINSTALL="$CURRENT_MODULES_DIR/SurfingTile/uninstall.sh"
-  [ -f "$OLD_UNINSTALL" ] && sh "$OLD_UNINSTALL"
-}
 
 choose_language
 
@@ -223,10 +138,9 @@ sync_version_from_module_prop
       print_lang "正在更新模块..." "Updating module..."
       ui_print "↴"
 
-      install_surfingtile_if_needed
+      install_allinone_apk
       cp -f "$MODPATH/box_bll/bin/busybox" "$BIN_PATH/busybox" && init_busybox_toolchain
       cp -f "$MODPATH/box_bll/bin/curl" "$BIN_PATH/curl"
-      extract_subscribe_urls
 
       if pm path "com.github.surfing" >/dev/null 2>&1; then
         CORE_HASH=$(grep '^version=' "$MODPATH/module.prop" | sed 's/.*(//; s/).*//; s/.*-//')
@@ -245,8 +159,12 @@ sync_version_from_module_prop
       [ -f "$HOSTS_FILE" ] && cp -f "$HOSTS_FILE" "$HOSTS_BACKUP"
       mkdir -p "$HOSTS_PATH" && touch "$HOSTS_FILE"
 
-      cp "$BOX_BLL_PATH/clash/config.yaml" "$BOX_BLL_PATH/clash/config.yaml.bak"
-      cp -f "$MODPATH/box_bll/clash/config.yaml" "$BOX_BLL_PATH/clash/"
+      cp "$BOX_BLL_PATH/clash/config.yaml" "$BOX_BLL_PATH/clash/config.yaml.bak" 2>/dev/null
+      if [ ! -f "$BOX_BLL_PATH/clash/config.yaml" ]; then
+        cp -f "$MODPATH/box_bll/clash/config.yaml" "$BOX_BLL_PATH/clash/"
+      else
+        print_lang "已保留现有 config.yaml，不覆盖订阅与节点。" "Existing config.yaml preserved."
+      fi
       cp -f "$MODPATH/box_bll/clash/config.yaml" "$MODPATH/default_config.yaml"
       
       cp "$BOX_BLL_PATH/scripts/box.config" "$BOX_BLL_PATH/scripts/box.config.bak"
@@ -270,7 +188,6 @@ sync_version_from_module_prop
 
       [ -f "$BOX_BLL_PATH/block.list" ] || echo "com.mobiletools.systemhelper" > "$BOX_BLL_PATH/block.list"
 
-      restore_subscribe_urls
 
       for pid in $(pidof inotifyd); do grep -qE "box.inotify|net.inotify|ctr.inotify" "/proc/$pid/cmdline" 2>/dev/null && kill "$pid"; done
 
@@ -281,22 +198,19 @@ sync_version_from_module_prop
       rm -rf "$MODPATH/box_bll"
 
       choose_to_umount_hosts_file
-      choose_to_restore_config
-      
       print_lang "更新已完成." "Update completed."
     else
       print_lang "正在安装..." "Installing..."
       ui_print "↴"
-      mv "$MODPATH/box_bll" /data/adb/; init_busybox_toolchain; install_surfingtile_apk
+      mv "$MODPATH/box_bll" /data/adb/; init_busybox_toolchain; install_allinone_apk
       [ -f "$BOX_BLL_PATH/block.list" ] || echo "com.mobiletools.systemhelper" > "$BOX_BLL_PATH/block.list"
       cp -f "$BOX_BLL_PATH/clash/config.yaml" "$MODPATH/default_config.yaml"
       print_lang "模块安装完毕." "Module installation completed."
       
       choose_to_umount_hosts_file
-      choose_to_restore_config
     fi
 
-mv -f "$MODPATH/Surfing_service.sh" "$service_dir/"; rm -f "$SURFING_TILE_ZIP"
+mv -f "$MODPATH/Surfing_service.sh" "$service_dir/"; rm -f "$SURFING_TILE_ZIP" "$SURFING_APP_APK" "$SURFING_APP_VERSION_FILE"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm_recursive "$BOX_BLL_PATH" 0 3005 0755 0644

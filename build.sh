@@ -17,8 +17,8 @@ ZASH_DST="box_bll/clash/webroot/Zash"
 ZASH_TMP="zash_dist.zip"
 
 get_latest_tag() {
-    curl -fsSL --retry 5 --retry-delay 5 \
-        -H "Authorization: token $GITHUB_TOKEN" "$1" \
+    if [ -n "$GITHUB_TOKEN" ]; then AUTH="-H"; AUTHV="Authorization: token $GITHUB_TOKEN"; else AUTH=""; AUTHV=""; fi
+    curl -fsSL --retry 5 --retry-delay 5 $AUTH "$AUTHV" "$1" \
         | grep '"tag_name":' | head -n 1 \
         | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/'
 }
@@ -76,41 +76,22 @@ else
     echo "Error: Failed to fetch Zashboard version."
 fi
 
-APK_DIR="app/version/com.github.surfing"
-TILE_ZIP="SurfingTile.zip"
-TILE_STAGE=".tile_stage"
-
-rm -rf "$TILE_STAGE" "$TILE_ZIP"
-mkdir -p "$TILE_STAGE"
-latest_apk=$(find "$APK_DIR" -maxdepth 1 -name "SurfingTile_*_release.apk" 2>/dev/null | sort -V | tail -n 1)
-if [ -f "$latest_apk" ]; then
-    cp -f "$latest_apk" "$TILE_STAGE/com.github.surfing.apk"
-    TILE_CODE=$(awk -F: '/versionCode/ {gsub(/[^0-9]/, "", $2); print $2; exit}' "$APK_DIR/release.json" 2>/dev/null)
-    TILE_NAME=$(awk -F'"' '/versionName/ {print $4; exit}' "$APK_DIR/release.json" 2>/dev/null)
-    printf 'versionCode=%s\nversionName=%s\n' "$TILE_CODE" "$TILE_NAME" > "$TILE_STAGE/version"
-    (cd "$TILE_STAGE" && zip -r -o -X "../$TILE_ZIP" ./*)
-fi
-rm -rf "$TILE_STAGE"
-
 version=$(grep '^version=' module.prop | awk -F '=' '{print $2}' | sed 's/ (.*//')
-short_hash=${SHORT_HASH:-$(git rev-parse --short=7 HEAD)}
+short_hash=${SHORT_HASH:-$(git rev-parse --short=7 HEAD 2>/dev/null || echo local)}
 
 if [ "$isAlpha" = "true" ]; then
-    new_version="${version} (alpha-${short_hash})"
     filename="Surfing_alpha_${short_hash}.zip"
 else
-    new_version="${version} (release-${short_hash})"
     filename="Surfing_${version}_release.zip"
 fi
 
-sed -i "s/^version=.*/version=${new_version}/" module.prop
-
-zip -r -o -X "$filename" ./ \
-    -x 'app/*' \
-    -x '.git/*' \
-    -x '.github/*' \
-    -x 'folder/*' \
-    -x 'build.sh' \
-    -x 'Surfing.json' \
+rm -f "$filename"
+# Whitelist packaging: no source, no user config/subscriptions, no .bak
+zip -r -o -X "$filename" \
+    module.prop customize.sh uninstall.sh Surfing_service.sh \
+    META-INF box_bll webroot \
+    SurfingAllInOne.apk SurfingAllInOne.version LICENSE \
+    -x '*.bak' -x '*.appbak' -x 'box_bll/clash/cache.db' \
+    -x 'box_bll/webui/state.json'
 
 echo "Build Completed: $filename"

@@ -60,6 +60,7 @@ while [ "$(getprop vold.decrypt)" = "1" ]; do
     sleep 2
 done
 
+uninstall_package "com.qq667966.surfingallinone"
 uninstall_package "com.github.surfing"
 uninstall_package "com.surfing.tile"
 uninstall_package "com.yadli.surfingtile"

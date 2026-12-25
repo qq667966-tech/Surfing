@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- updatePeriodMillis: Android clamps values below 1800000 (30 min) up
+     to 30 min, so a smaller number here would only look fresher on paper
+     while the system still updates every 30 min. Keep the system minimum
+     as the idle fallback and get freshness from active pushes instead
+     (no extra wakeups / battery cost):
+       1. Any tile/widget/notification/shortcut action finishes with
+          Components.refreshAll() -> WidgetProvider.updateAll().
+       2. NotifyService's existing 5s poll (only while the persistent
+          notification is enabled) detects running/mode/node changes and
+          pushes widget + tiles immediately.
+       3. Tapping the widget status opens the nodes page; placing or
+          resizing the widget triggers onUpdate.
+     Residual: with the notification off, a state change made inside the
+     App (or outside it) can leave the widget stale until the 30-min
+     period, unless MainActivity also calls Components.refreshAll()
+     after its actions. Shortening the period or adding an alarm/job
+     poll was rejected: system-clamped anyway / needless battery drain
+     for a status label. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="80dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

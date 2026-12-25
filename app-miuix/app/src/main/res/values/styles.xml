@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F2F3F5</item>
+        <item name="android:navigationBarColor">#F2F3F5</item>
+        <item name="android:colorAccent">#0A6CFF</item>
+        <item name="android:alertDialogTheme">@style/MiuixDialog</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <style name="MiuixDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorAccent">#0A6CFF</item>
+    </style>
+</resources>

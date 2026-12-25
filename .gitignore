@@ -1,0 +1,16 @@
+*.keystore
+*.jks
+local.properties
+deps/
+build-manual/
+**/build/
+dist/
+*.idsig
+*.bak
+*.appbak
+signing.local
+box_bll/bin/clash
+box_bll/bin/curl
+box_bll/clash/webroot/Zash/
+Surfing_*.zip
+Surfing_alpha_*.zip

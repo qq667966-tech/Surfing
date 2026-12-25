@@ -1,6 +1,6 @@
 {
-    "version": "v7.10.0",
-    "versionCode": 1656,
-    "zipUrl": "https://github.com/GitMetaio/Surfing/releases/latest/download/Surfing_v7.10.0_release.zip",
-    "changelog": "https://raw.githubusercontent.com/GitMetaio/Surfing/main/changelog.md"
+    "version": "v0.9.1beta",
+    "versionCode": 1674,
+    "zipUrl": "https://github.com/qq667966-tech/Surfing/releases/download/v0.9.1beta/Surfing_v0.9.1beta_release.zip",
+    "changelog": "https://raw.githubusercontent.com/qq667966-tech/Surfing/release/0.9.1beta/changelog.md"
 }
