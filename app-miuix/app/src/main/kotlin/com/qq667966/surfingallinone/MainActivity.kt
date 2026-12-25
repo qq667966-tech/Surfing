@@ -159,17 +159,17 @@ val PowerIcon: ImageVector by lazy {
 val RestartIcon: ImageVector by lazy {
     ImageVector.Builder("Restart", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2.3f, strokeLineCap = StrokeCap.Round) {
-            moveTo(17f, 7f)
-            arcTo(7.1f, 7.1f, 0f, true, false, 19.1f, 12f)
+            strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round) {
+            moveTo(16.6f, 7.9f)
+            arcTo(6.5f, 6.5f, 0f, true, false, 18.5f, 12.5f)
         }
         path(fill = SolidColor(Color.Black)) {
-            moveTo(20.6f, 3.4f); lineTo(20.4f, 8.6f); lineTo(15.4f, 6.4f); close()
+            moveTo(19.8f, 4.6f); lineTo(19.6f, 9.8f); lineTo(15f, 7.7f); close()
         }
         path(fill = SolidColor(Color.Black)) {
-            moveTo(12f, 10.4f)
-            arcTo(1.6f, 1.6f, 0f, true, true, 12f, 13.6f)
-            arcTo(1.6f, 1.6f, 0f, true, true, 12f, 10.4f)
+            moveTo(12f, 11.1f)
+            arcTo(1.4f, 1.4f, 0f, true, true, 12f, 13.9f)
+            arcTo(1.4f, 1.4f, 0f, true, true, 12f, 11.1f)
             close()
         }
     }.build()
@@ -1773,7 +1773,7 @@ fun GlobalHotReloadButton(busy: Boolean, onClick: () -> Unit) {
         .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(MiuixIcons.Update, contentDescription = "热重载",
-            modifier = Modifier.size(19.dp).graphicsLayer { if (busy) rotationZ = angle },
+            modifier = Modifier.size(18.dp).graphicsLayer { if (busy) rotationZ = angle },
             tint = accentColor())
         Spacer(Modifier.width(5.dp))
         Text(if (busy) "重载中" else "热重载", fontSize = 13.5.sp,
@@ -2120,12 +2120,12 @@ fun HomePage(
                                     },
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center) {
-                                    Box(Modifier.size(30.dp).clip(CircleShape)
+                                    Box(Modifier.size(28.dp).clip(CircleShape)
                                         .background(if (pillBusy == "重启") accentSoft()
                                             else surface2Color()),
                                         contentAlignment = Alignment.Center) {
                                         Icon(RestartIcon, contentDescription = "重启",
-                                            modifier = Modifier.size(19.dp).graphicsLayer {
+                                            modifier = Modifier.size(18.dp).graphicsLayer {
                                                 if (pillBusy == "重启") rotationZ = spinAngle },
                                             tint = if (pillBusy == "重启") accentColor()
                                                 else MiuixTheme.colorScheme.onBackground.copy(alpha = 0.84f))
@@ -2150,8 +2150,9 @@ fun HomePage(
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                    .background(accentSoft())
                                     .clickable { showMainGroup = true }
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(36.dp)
                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
@@ -2187,8 +2188,12 @@ fun HomePage(
                                         }, maxLines = 1)
                                 }
                                 Spacer(Modifier.width(6.dp))
-                                Text("›", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                                    color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.38f))
+                                Box(Modifier.size(26.dp).clip(CircleShape)
+                                    .background(accentColor()),
+                                    contentAlignment = Alignment.Center) {
+                                    Text("›", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                        color = Color.White)
+                                }
                             }
                             Spacer(Modifier.height(7.dp))
                             ModeTabRow(data, toast, inset = true)
@@ -2269,9 +2274,6 @@ fun HomePage(
                                 CompactPill(if (optimizing) "优选中…" else "优选节点",
                                     enabled = !optimizing && data.running, selected = true,
                                     dense = true) { runOptimizeNode() }
-                                Spacer(Modifier.width(6.dp))
-                                CompactPill(if (testing) "测速中…" else "重测",
-                                    enabled = !testing, dense = true) { runLatency(true) }
                             }
                             Spacer(Modifier.height(9.dp))
                             // vc53 延迟去盒子：三列数字+细分隔，信息一眼扫完
@@ -2330,7 +2332,7 @@ fun HomePage(
                                 Spacer(Modifier.height(4.dp))
                                 Row(Modifier.fillMaxWidth()
                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                    .clickable { copyText(homeCtx, egress); toast("出口已复制") }
+                                    .clickable(enabled = !testing) { runLatency(true) }
                                     .padding(vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Icon(MiuixIcons.Location, null,
@@ -2340,7 +2342,11 @@ fun HomePage(
                                         fontWeight = FontWeight.SemiBold, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f))
-                                    Text("复制", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                                    Icon(MiuixIcons.Refresh, null,
+                                        modifier = Modifier.size(14.dp), tint = accentColor())
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(if (testing) "测速中" else "刷新",
+                                        fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
                                         color = accentColor(), maxLines = 1)
                                 }
                             } else if (!testing && latencies.isNotEmpty()) {
